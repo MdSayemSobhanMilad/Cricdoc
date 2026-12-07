@@ -1,18 +1,20 @@
 # Cricket Tournament & Live Scoring
 
-**Version:** v8.3.0 (self-hosting server added — see DEPLOYMENT.md; SRS v2.0.5)
+**Version:** v8.4.0 (VPS deployment with self-hosted PostgreSQL — see DEPLOYMENT.md; SRS v2.0.6)
 
 Cricket tournament management and live ball-by-ball scoring, built with plain
 HTML, CSS, and vanilla JavaScript — no frontend frameworks, no build tools,
 no external/CDN resources. The app runs in **two modes**, auto-detected at
 load (the footer badge shows which one you are in):
 
-- **☁ Cloud mode (recommended for real tournaments):** deployed on **Vercel**
-  with data saved server-side in **Neon Postgres**. Every browser and phone
-  sees the same live data — scorers score from their own devices, spectators
-  watch from anywhere, and co-owners/co-organizers work from their own
+- **☁ Cloud mode (recommended for real tournaments):** the app runs
+  on a server — **your own VPS** (Node.js + PostgreSQL + Apache, see
+  **Deployment** below) or **Vercel** — with data saved server-side
+  in PostgreSQL. Every browser and phone sees the same live data —
+  scorers score from their own devices, spectators watch from
+  anywhere, and co-owners/co-organizers work from their own
   phones. Real server-side logins (bcrypt passwords + JWT sessions) and
-  server-enforced permissions. See **Deploy on Vercel** below.
+  server-enforced permissions.
 - **Local mode:** open `index.html` from disk (`file://`) or any static host
   without the API. Everything runs in the browser with data in
   `localStorage` — fully offline, but per-device (the original behavior).
@@ -21,12 +23,15 @@ load (the footer badge shows which one you are in):
 
 Two ways to put this app online with shared, multi-device live data:
 
-1. **Your own server (Hostinger, a VPS, or any Node.js hosting)** —
-   follow the step-by-step guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
-   In short: create a free Neon Postgres database, upload the project,
-   run `npm install`, create your `.env` file (below), start the app
-   (`server.js`), open the one-time setup URL, then log in and change
-   the admin password.
+1. **Your own VPS (recommended)** — follow the full step-by-step
+   guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 20,
+   **PostgreSQL** (this app uses PostgreSQL, not MySQL) and Apache
+   on the server, create the database, clone this repo to
+   `/var/www/cricdoc`, `npm install`, create your `.env` file
+   (below), run the app under **PM2**, point an **Apache virtual
+   host** (reverse proxy) at it, add **HTTPS** with Certbot, then
+   open the one-time setup URL and change the admin password.
+   Everything — database included — runs on your machine.
 2. **Vercel** — see [Deploy on Vercel](#deploy-on-vercel-shared-cloud-data)
    below; the app and data behave identically.
 
@@ -34,21 +39,21 @@ Two ways to put this app online with shared, multi-device live data:
 
 The server reads its settings from a file named `.env` in the project
 folder. The repo ships a template, `.env.example` — copy it to `.env`
-and fill in your own values:
+(`cp .env.example .env`) and fill in your own values:
 
-- `DATABASE_URL` — your Neon Postgres connection string
-  (Neon console → your project → **Connect** → copy the string).
+- `DATABASE_URL` — your VPS PostgreSQL connection string, e.g.
+  `postgresql://cricdoc:your-db-password@localhost:5432/cricdoc`
+  (the database you create in DEPLOYMENT.md Step 3).
 - `JWT_SECRET` — a long random string that signs login tokens.
   Generate one with `openssl rand -hex 32`.
 - `SETUP_TOKEN` — any random string; it guards the one-time
   `/api/setup` address. **Remove it after first setup** and restart.
-- `PORT` — `3000`, unless your host sets the port automatically
-  (then you can delete the line).
+- `PORT` — `3000` (Apache proxies your domain to this port).
 
 **Never commit, share, or upload your real `.env` file** — it
 contains your database password. Only the placeholder template
 `.env.example` belongs in Git. The full walkthrough, with a filled
-example, is in [DEPLOYMENT.md](DEPLOYMENT.md) (Step 4).
+example, is in [DEPLOYMENT.md](DEPLOYMENT.md) (Step 6).
 
 ## Deploy on Vercel (shared cloud data)
 
@@ -104,16 +109,16 @@ lost or double-counted. The Neon free tier pauses compute after ~5 minutes
 idle, so the first request after a quiet spell can take a second or two;
 during a match it stays warm. Cloud mode needs an internet connection.
 
-## Self-hosting (your own server)
+## Self-hosting (your own VPS)
 
-Prefer your own hosting — Hostinger, a VPS, or any Node.js host —
-instead of Vercel? The project ships a zero-dependency `server.js`
-that serves the same app and API on a plain Node.js server
-(`npm start`), with data still shared through Neon Postgres.
-**[DEPLOYMENT.md](DEPLOYMENT.md)** walks through it step by step:
-create the free Neon database, upload the zip, `npm install`, fill
-in `.env` (template: `.env.example`), start the app, run the
-one-time setup URL, and log in. A `CRICKET_DB=memory` demo mode
+Prefer your own server instead of Vercel? The project ships
+`server.js`, a plain Node.js server (`npm start`) that serves the
+same app and API, backed by **PostgreSQL on the same machine**
+(standard `pg` driver). **[DEPLOYMENT.md](DEPLOYMENT.md)** is the
+full VPS walkthrough: Node.js 20 + PostgreSQL + Apache install,
+database creation, `.env` file, PM2 process manager, Apache
+virtual host with reverse proxy, Let's Encrypt HTTPS, daily
+`pg_dump` backups, and updates. A `CRICKET_DB=memory` demo mode
 (no database, data lost on restart) is included for quick trials.
 
 ## How to run (local mode)
@@ -462,7 +467,7 @@ api/scores/[matchId].js     GET/PUT score (version-checked)
 api/users/[id].js           PUT/DELETE user (admin)
 api/                        Vercel serverless API (Node, CommonJS) — 9 functions, Hobby-limit safe
 api/_lib/dispatch.js        Shared routing for the grouped entry files (params, 404/405, setup exemptions)
-api/_lib/db.js              Neon Postgres + in-memory test double (JSONB documents, version-checked scores, tombstones)
+api/_lib/db.js              PostgreSQL data layer (pg driver for VPS/self-hosted, Neon driver on Vercel, in-memory test double; JSONB, versions, tombstones, watermark hardening)
 api/_lib/auth.js            bcrypt passwords (legacy FNV upgrade), JWT sessions with dataset epoch
 api/_lib/handlers.js        All endpoint logic; re-checks permissions via js/permissions.js
 api/_lib/http.js            Thin HTTP adapter (auth, body, not-setup guard)
@@ -472,10 +477,10 @@ tests/stats.test.js         Node tests for MoM points + tournament stats (run: n
 tests/scroll.test.js        Node tests for scroll preservation (run: node tests/scroll.test.js)
 tests/pdf.test.js           Node tests for the PDF generator (run: node tests/pdf.test.js)
 tests/api.test.js           Node tests for the cloud API handlers vs in-memory DB (run: node tests/api.test.js)
-package.json                API dependencies (@neondatabase/serverless, bcryptjs, jsonwebtoken) + npm test
+package.json                Server dependencies (pg, @neondatabase/serverless, bcryptjs, jsonwebtoken) + npm start/test
 vercel.json                 Vercel function config + no-store API headers
-.env.example                DATABASE_URL / JWT_SECRET / SETUP_TOKEN reference
-docs/SRS.md                 Software Requirements Specification (v2.0.4, incl. cloud API)
+.env.example                DATABASE_URL / JWT_SECRET / SETUP_TOKEN / PORT template (VPS)
+docs/SRS.md                 Software Requirements Specification (v2.0.6, incl. cloud API + VPS deployment)
 README.md                   This file
 ```
 
@@ -502,11 +507,12 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all seven suites (230 tests): scoring (20), storage (36), stats (7),
+runs all nine suites (252 tests): scoring (20), storage (36), stats (7),
 scroll (5), pdf (7), the cloud API (147, including grouped
-file-routing simulation and watermark-robustness regression tests), and
-backend session-race regressions (8). Individual suites:
-`node tests/<name>.test.js`.
+file-routing simulation and watermark-robustness regression tests),
+backend session-race regressions (8), the self-hosting server (9),
+and the PostgreSQL pg-driver shim/driver-selection tests (13).
+Individual suites: `node tests/<name>.test.js`.
 
 API tests run the real handlers against an in-memory database: setup
 idempotency, login/JWT (including epoch invalidation after reset/import),
@@ -564,14 +570,16 @@ permission/conflict guards, manually-ended innings reopening).
   export backups regularly. There is no sync between devices except manual
   export/import. Live cross-tab updates work within one browser; viewers on
   other devices will not see updates until data is exported/imported.
-  **Cloud mode** removes this limitation: data lives in Neon Postgres and
-  every device sees the same live state (polling ~5 s). Keep exporting
-  backups before big changes anyway.
-- **Cloud mode needs internet and a Vercel + Neon account** (free tiers are
-  enough for a tournament). Neon's free compute pauses after ~5 idle
-  minutes, so the first request after a quiet spell is slower. If the
-  network drops mid-match, scoring pauses until it returns — keep the paper
-  scoresheet as backup for important matches.
+  **Cloud mode** removes this limitation: data lives in PostgreSQL
+  (your VPS, or Neon on Vercel) and every device sees the same live
+  state (polling ~5 s). Keep exporting backups before big changes
+  anyway.
+- **Cloud mode needs internet and a server** (your VPS, or a
+  Vercel + Neon account). On a VPS everything runs on your machine
+  with no third-party limits; daily `pg_dump` backups are covered
+  in DEPLOYMENT.md. If the network drops mid-match, scoring pauses
+  until it returns — keep the paper scoresheet as backup for
+  important matches.
 - One innings pair per match (limited-overs style). Test matches are
   supported only as unlimited-overs single-innings-per-side games.
 - Super overs / DLS are not implemented; ties stand as ties (points per

@@ -1,6 +1,6 @@
 /*
- * server.js — Self-hosting entry point (generic Node.js hosting:
- * Hostinger Node.js apps, VPS, etc.). Zero extra dependencies.
+ * server.js — Self-hosting entry point (your own VPS or any
+ * Node.js server). Zero extra dependencies beyond package.json.
  *
  * Serves the static frontend from this folder and routes /api/*
  * to the same dispatcher the Vercel serverless functions use
@@ -9,7 +9,9 @@
  * optionally loaded from a .env file next to this script (see
  * .env.example and DEPLOYMENT.md).
  *
- * Database: DATABASE_URL (Neon Postgres) by default. Set
+ * Database: PostgreSQL via DATABASE_URL — on a VPS this is the
+ * PostgreSQL server you install yourself (standard `pg` driver;
+ * a neon.tech URL still uses the Neon driver). Set
  * CRICKET_DB=memory for a throwaway demo with NO persistence.
  */
 'use strict';
@@ -43,7 +45,7 @@ if (MEMORY_MODE) {
   Db.setDbForTests(Db.createMemoryDb());
   console.warn('[cricket] WARNING: CRICKET_DB=memory — demo mode. ' +
     'All data is kept in RAM and is LOST when the server restarts. ' +
-    'Set DATABASE_URL (Neon Postgres) for real use.');
+    'Set DATABASE_URL (PostgreSQL) for real use.');
 }
 
 var dispatch = require('./api/_lib/dispatch.js');
@@ -185,7 +187,8 @@ var PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', function () {
   var actual = server.address() && server.address().port;
   console.log('[cricket] listening on http://0.0.0.0:' + actual +
-    ' (db: ' + (MEMORY_MODE ? 'memory (demo, not persistent)' : 'neon') + ')');
+    ' (db: ' + (MEMORY_MODE ? 'memory (demo, not persistent)'
+      : 'postgresql (' + Db.selectDriver(process.env.DATABASE_URL, process.env.DB_DRIVER) + ' driver)') + ')');
 });
 
 process.on('SIGTERM', function () {

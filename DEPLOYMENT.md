@@ -1,166 +1,368 @@
-# Deployment Guide — Host It Yourself
+# Deployment Guide — Deploy on Your Own VPS
 
-This guide puts the Cricket Tournament & Live Scoring app on your own
-hosting server (for example Hostinger) so scorers and spectators can
-open it from any phone. It takes about 10–15 minutes. No coding is
-needed — just copy, paste, and click.
+This guide deploys the Cricket Tournament & Live Scoring app on your
+own **VPS** (Ubuntu 22.04 or 24.04), the classic way:
+
+- **PostgreSQL** installed on the server holds all the data
+  (this app uses PostgreSQL — not MySQL).
+- **Node.js** runs the app itself (port 3000, kept alive by **PM2**).
+- **Apache** sits in front as the web server (virtual host +
+  reverse proxy), serving your domain over **HTTPS**.
+
+Everything runs on your server. No third-party database service,
+no free-tier limits — the data is yours.
 
 ## What you need
 
-1. **Node.js hosting (Node 18 or newer).**
-   - **Hostinger:** a **Business or Cloud** plan with the Node.js app
-     feature, or any Hostinger **VPS**. The basic shared *Premium*
-     plan does **not** run Node.js apps, so it cannot host this.
-   - **Any VPS** (Hostinger, DigitalOcean, Hetzner, …) with Node.js
-     installed works too.
-2. **A free Neon Postgres database** — this is where all tournament
-   data lives, so every device sees the same live scores.
-3. **The project files** — download them from GitHub
-   (**Code → Download ZIP** on the repository page) or use the
-   project zip you were given.
+1. **A VPS** with Ubuntu 22.04/24.04 — 1–2 GB RAM is plenty
+   (Hostinger, Hetzner, DigitalOcean, …).
+2. **A domain** (or subdomain, e.g. `cricket.example.com`) with an
+   **A record** pointing to your VPS IP address. Do this first —
+   HTTPS in Step 10 needs the domain to resolve to the server.
+3. **SSH access** to the VPS (root, or a user with `sudo`).
 
-## Step 1 — Create the free database (Neon)
+Replace `your-domain` below with your real domain, and
+`YOUR_VPS_IP` with your server's IP address.
 
-1. Go to [neon.tech](https://neon.tech) and sign up (free, no card).
-2. Create a project (any name; pick a region near you, e.g. Singapore).
-3. On the project page click **Connect** and copy the connection
-   string. It looks like
-   `postgresql://user:password@host/dbname?sslmode=require`.
-   Keep it safe — you will paste it in Step 4.
-
-## Step 2 — Upload the project
-
-1. In your hosting control panel, open the **File Manager** (or use
-   FTP/SFTP).
-2. Upload the project zip into your app folder and
-   **extract/unzip** it there. You should see `server.js`,
-   `index.html`, `package.json`, and folders like `js/`, `api/`.
-
-## Step 3 — Install dependencies
-
-Open the terminal/SSH for your app folder and run:
+## Step 1 — Connect and prepare the server
 
 ```bash
-npm install
+ssh root@YOUR_VPS_IP
+apt update && apt upgrade -y
 ```
 
-This downloads the three small libraries the server needs. (On
-Hostinger's Node.js app screen there is also an "Install" button that
-does the same thing.)
+Turn on the firewall (SSH + web traffic only):
 
-## Step 4 — Create the `.env` file
+```bash
+ufw allow OpenSSH
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+```
+
+## Step 2 — Install Node.js 20 LTS
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt install -y nodejs
+node -v   # should print v20.x
+npm -v
+```
+
+## Step 3 — Install PostgreSQL and create the database
+
+```bash
+apt install -y postgresql
+systemctl status postgresql   # should say "active (running)"
+```
+
+Create the database and its user. Open the PostgreSQL shell:
+
+```bash
+sudo -u postgres psql
+```
+
+Then run these SQL commands (choose a strong password — you will
+put it in the `.env` file in Step 6):
+
+```sql
+CREATE DATABASE cricdoc;
+CREATE USER cricdoc WITH PASSWORD 'your-db-password';
+GRANT ALL PRIVILEGES ON DATABASE cricdoc TO cricdoc;
+\c cricdoc
+GRANT ALL ON SCHEMA public TO cricdoc;
+\q
+```
+
+(The `GRANT ALL ON SCHEMA public` line matters on PostgreSQL 15+,
+where the app user otherwise cannot create tables.)
+
+Verify the app user can connect:
+
+```bash
+psql "postgresql://cricdoc:your-db-password@localhost:5432/cricdoc" -c "select 1"
+```
+
+You should see a small table with `1` in it.
+
+## Step 4 — Install Apache and Git
+
+```bash
+apt install -y apache2 git
+systemctl status apache2   # should say "active (running)"
+```
+
+## Step 5 — Get the code and install dependencies
+
+```bash
+git clone https://github.com/MdSayemSobhanMilad/Cricdoc.git /var/www/cricdoc
+cd /var/www/cricdoc
+npm install --omit=dev
+```
+
+(No GitHub access from the server? Upload the project zip instead
+and unzip it into `/var/www/cricdoc`, then run the same
+`npm install --omit=dev`.)
+
+## Step 6 — Create the `.env` file
 
 The server reads its settings from a file named `.env` in the app
 folder. Create it step by step:
 
-1. In the app folder, find the template file **`.env.example`**.
-2. **Copy** it and rename the copy to exactly **`.env`**
-   (on Linux/SSH: `cp .env.example .env`).
-3. Open `.env` in a text editor and replace every placeholder with
-   your own value, like this filled example (placeholders only —
-   your real values will differ):
+1. Copy the template:
+
+   ```bash
+   cd /var/www/cricdoc
+   cp .env.example .env
+   ```
+
+2. Generate two random secrets (run twice, copy each output):
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+3. Edit `.env`:
+
+   ```bash
+   nano .env
+   ```
+
+   Fill it in like this example (placeholders only — your real
+   values will differ):
 
    ```
-   DATABASE_URL=postgresql://neondb_owner:your-neon-password@ep-example-123456.aws.neon.tech/neondb?sslmode=require
-   JWT_SECRET=9f2c...a-long-random-hex-string...e41b
-   SETUP_TOKEN=my-one-time-setup-word-7391
+   DATABASE_URL=postgresql://cricdoc:your-db-password@localhost:5432/cricdoc
+   JWT_SECRET=paste-the-first-random-string-here
+   SETUP_TOKEN=paste-the-second-random-string-here
    PORT=3000
    ```
 
-4. Where each value comes from:
-   - `DATABASE_URL` — the Neon connection string from Step 1
-     (Neon console → your project → **Connect** → copy the string).
-   - `JWT_SECRET` — any long random text; it signs login tokens.
-     Generate one with `openssl rand -hex 32`, or use 40+ random
-     characters.
-   - `SETUP_TOKEN` — any random string you invent; it guards the
-     one-time setup address in Step 6. You will **remove it in
-     Step 8** after setup.
-   - `PORT` — leave as `3000`, unless your host tells you a
-     different port (many hosts set it automatically; then you can
-     delete the line).
-5. Save the file. Keep the name exactly `.env` (no `.txt` ending).
+   Where each value comes from:
+
+   - `DATABASE_URL` — the PostgreSQL database from Step 3:
+     user `cricdoc`, your database password, host `localhost`,
+     port `5432`, database `cricdoc`.
+   - `JWT_SECRET` — a long random string; it signs login tokens.
+     Use one of the `openssl rand -hex 32` outputs.
+   - `SETUP_TOKEN` — another random string; it guards the one-time
+     setup address in Step 11. You will **remove it after setup**.
+   - `PORT` — leave as `3000`. Apache forwards web traffic to it
+     (Step 9); the port itself is not opened in the firewall.
+
+4. Save (`Ctrl+O`, Enter, `Ctrl+X` in nano) and lock the file down:
+
+   ```bash
+   chmod 600 .env
+   ```
 
 **Never commit, share, or upload your real `.env` file anywhere
 public** — it contains your database password. Only the placeholder
-template `.env.example` belongs in Git or in a shared zip.
+template `.env.example` belongs in Git.
 
-## Step 5 — Start the app
+## Step 7 — Test run
 
-**Hostinger (hPanel):**
-
-1. Go to **Websites → your site → Node.js** and create/open the
-   Node.js application for your domain.
-2. Set the **startup file** to `server.js`.
-3. Make sure the app folder is the one from Step 2. (You may also
-   paste the `.env` values into the panel's *Environment variables*
-   section instead of keeping the file — either way works.)
-4. Click **Start** (or **Restart**).
-
-**VPS (SSH):**
+Start the app once by hand and check it answers:
 
 ```bash
-npm start
+cd /var/www/cricdoc
+node server.js
 ```
 
-To keep it running after you log out, use pm2:
+You should see a line like:
+
+```
+[cricket] listening on http://0.0.0.0:3000 (db: postgresql (pg driver))
+```
+
+In a second SSH session:
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+Expect: `{"ok":true,"mode":"cloud","setup":false}` (`setup:false`
+is correct — you run setup in Step 11). Press `Ctrl+C` to stop the
+test run.
+
+## Step 8 — Run permanently with PM2
+
+PM2 keeps the app running and restarts it after crashes and reboots:
 
 ```bash
 npm install -g pm2
-pm2 start server.js --name cricket
+cd /var/www/cricdoc
+pm2 start server.js --name cricdoc
 pm2 save
+pm2 startup
 ```
 
-Optionally put nginx in front as a reverse proxy to your domain
-(`proxy_pass http://127.0.0.1:3000;`) — recommended for HTTPS.
+`pm2 startup` prints one command (starting with `sudo env PATH=…`)
+— copy and run it, so PM2 itself starts on boot. Check the app:
 
-## Step 6 — First-time setup (once)
-
-Open this address in your browser (replace with your domain and your
-own token from Step 4):
-
-```
-https://your-domain/api/setup?token=YOUR_SETUP_TOKEN
+```bash
+pm2 status          # cricdoc should be "online"
+pm2 logs cricdoc    # live logs; Ctrl+C to leave
 ```
 
-You should see a message saying the database was created and seeded.
-This creates the tables and the first admin account.
+## Step 9 — Apache virtual host (reverse proxy)
 
-## Step 7 — Log in and secure the admin account
+Enable the Apache modules the proxy needs:
 
-1. Open `https://your-domain` and log in as **admin / admin123**.
-2. **Change the password immediately** (Dashboard → Change password).
-3. Create accounts for your scorers and co-owners (Admin → Users).
+```bash
+a2enmod proxy proxy_http headers ssl rewrite
+```
 
-## Step 8 — Remove the setup token
+Create the site file:
 
-Edit `.env`, delete the `SETUP_TOKEN` line (or the environment
-variable in your panel), and **restart the app**. The setup address
-now refuses everyone, which is what you want.
+```bash
+nano /etc/apache2/sites-available/cricdoc.conf
+```
 
-## Step 9 — Turn on HTTPS
+Paste this virtual host (replace `your-domain`):
 
-Enable the free SSL certificate for your domain (Hostinger:
-**Websites → SSL → install free SSL**; on a VPS use Let's Encrypt /
-Certbot). Logins and live scoring should always run over HTTPS.
+```apache
+<VirtualHost *:80>
+    ServerName your-domain
+
+    ProxyPreserveHost On
+    ProxyPass / http://127.0.0.1:3000/
+    ProxyPassReverse / http://127.0.0.1:3000/
+    RequestHeader set X-Forwarded-Proto "http"
+
+    ErrorLog ${APACHE_LOG_DIR}/cricdoc-error.log
+    CustomLog ${APACHE_LOG_DIR}/cricdoc-access.log combined
+</VirtualHost>
+```
+
+Enable the site, disable the default site, test, and reload:
+
+```bash
+a2ensite cricdoc
+a2dissite 000-default
+apache2ctl configtest    # must print "Syntax OK"
+systemctl reload apache2
+```
+
+Now `http://your-domain` should show the app. (If you later hand-
+write an HTTPS vhost instead of using Certbot in Step 10, use
+`RequestHeader set X-Forwarded-Proto "https"` in the `:443` block.)
+
+## Step 10 — HTTPS with Let's Encrypt
+
+```bash
+apt install -y certbot python3-certbot-apache
+certbot --apache -d your-domain
+```
+
+Certbot creates the HTTPS virtual host, installs the certificate,
+and redirects HTTP to HTTPS. Certificates renew automatically;
+verify with:
+
+```bash
+certbot renew --dry-run
+```
+
+## Step 11 — First-time setup
+
+1. Open this address **once** in your browser (your real token):
+
+   ```
+   https://your-domain/api/setup?token=YOUR_SETUP_TOKEN
+   ```
+
+   It creates the database tables and the first admin account.
+2. Log in at `https://your-domain` as **`admin` / `admin123`** and
+   **change the password immediately** (Dashboard → Change
+   password). Then create accounts for your scorers and co-owners
+   (Admin → Users).
+3. Remove the setup token and restart the app:
+
+   ```bash
+   cd /var/www/cricdoc
+   nano .env        # delete the SETUP_TOKEN line
+   pm2 restart cricdoc
+   ```
+
+Your tournament site is live. Scorers score from their phones,
+spectators watch the same live scores from anywhere — all data in
+your own PostgreSQL database.
+
+## Step 12 — Backups
+
+**Database backup (daily, automatic).** Create a backup folder and
+a cron job:
+
+```bash
+mkdir -p /var/backups/cricdoc
+crontab -e
+```
+
+Add this line (runs daily at 02:30, keeps 7 days):
+
+```
+30 2 * * * PGPASSWORD='your-db-password' pg_dump -h localhost -U cricdoc cricdoc | gzip > /var/backups/cricdoc/cricdoc-$(date +\%F).sql.gz && find /var/backups/cricdoc -name '*.sql.gz' -mtime +7 -delete
+```
+
+Restore a backup when needed:
+
+```bash
+gunzip -c /var/backups/cricdoc/cricdoc-YYYY-MM-DD.sql.gz | psql "postgresql://cricdoc:your-db-password@localhost:5432/cricdoc"
+```
+
+**App-level backup:** Admin → Data → *Export full dataset JSON*
+any time — handy before big changes, and it imports cleanly into
+any other deployment of this app.
+
+## Step 13 — Updating the app
+
+```bash
+cd /var/www/cricdoc
+git pull
+npm install --omit=dev
+pm2 restart cricdoc
+```
+
+Your `.env` file and database are untouched by updates.
+
+## Troubleshooting
+
+- **Site shows "502/503" or Apache's default page** — the app is
+  not running, or the proxy modules are not enabled. Check
+  `pm2 status` and `pm2 logs cricdoc`; if the app is online, run
+  `a2enmod proxy proxy_http && systemctl restart apache2`.
+- **`apache2ctl configtest` complains** — a typo in
+  `/etc/apache2/sites-available/cricdoc.conf`; the message names
+  the file and line. Fix it and reload again.
+- **Apache errors** — read the logs:
+  `tail -n 50 /var/log/apache2/error.log` and
+  `tail -n 50 /var/log/apache2/cricdoc-error.log`.
+- **App log shows `DATABASE_URL is not set`** — the `.env` file is
+  missing or in the wrong folder. It must sit next to `server.js`
+  (`/var/www/cricdoc/.env`), then `pm2 restart cricdoc`.
+- **App log shows a database connection error** — PostgreSQL is
+  down or the password is wrong. Check
+  `systemctl status postgresql`, then re-run the Step 3 verify
+  command with the exact password from `.env`.
+- **`EADDRINUSE` / port already in use** — something else is on
+  port 3000 (often an old `node server.js` from Step 7). Stop it,
+  or change `PORT` in `.env` **and** the `ProxyPass` port in the
+  Apache vhost to match.
+- **Health check says `"setup":false` after setup** — the setup
+  URL was opened with a wrong token, or the app was restarted
+  against a different database. Re-open the Step 11 URL with the
+  exact `SETUP_TOKEN` from `.env` (before removing it).
+- **Domain does not load at all** — check the DNS A record points
+  to this VPS (`dig +short your-domain`), and that the firewall
+  allows 80/443 (`ufw status`).
 
 ## Good to know
 
-- **Shared live data:** all data lives in Neon Postgres, so scorers
-  on different phones and spectators anywhere see the same live
-  scores, updating every few seconds.
-- **Demo mode:** setting `CRICKET_DB=memory` runs the app with no
-  database — handy for a quick look, but **all data is lost on
-  restart**. Never use it for a real tournament.
-- **Backups:** Neon keeps a restore history on its side, and the app
-  itself can export everything (Admin → Data → *Export full dataset
-  JSON*). Download an export before and after match day for safety.
-- **Updating:** download the new zip, replace the files (keep your
-  `.env`), run `npm install` again, and restart the app. Your data
-  in Neon is untouched.
-- **No server at all?** You can simply open `index.html` in a
-  browser — the app runs in single-device local mode with data in
-  that browser only. Fine for practice, not for sharing live scores.
-- **Vercel alternative:** the same project also deploys on Vercel
-  (see the README's "Deploy on Vercel" section) — pick whichever
-  host you prefer; the app behaves identically.
+- The same `DATABASE_URL` format works with any PostgreSQL 13+
+  server — the app only needs the connection string.
+- For a quick no-database trial, `CRICKET_DB=memory npm start`
+  runs a demo whose data is lost on restart. Never use it for a
+  real tournament.
+- Prefer not to run a server? The same project also deploys on
+  Vercel (see the README) — but the VPS route above keeps
+  everything, database included, on your own machine.

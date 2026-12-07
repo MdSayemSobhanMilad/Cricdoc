@@ -1,11 +1,21 @@
 /*
- * api/_lib/db.js — Database layer for the Vercel cloud mode.
+ * api/_lib/db.js — Database layer for the cloud / self-hosted modes.
  *
- * Two implementations of one semantic helper interface:
- *   - createNeonDb(sql): Neon Postgres via the @neondatabase/serverless
- *     HTTP driver (sql is the tagged-template function from neon()).
+ * Implementations of one semantic helper interface:
+ *   - createNeonDb(sql): Postgres via a tagged-template `sql` function.
+ *     On Vercel the sql function comes from @neondatabase/serverless
+ *     (neon()); on a VPS it comes from pgSql() below, which adapts the
+ *     standard `pg` driver (self-hosted PostgreSQL) to the same
+ *     tagged-template shape, so every query runs unchanged.
+ *   - createPgDb(poolOrUrl): self-hosted PostgreSQL via `pg`.
  *   - createMemoryDb():  in-memory Maps with identical semantics, used
  *     by tests/api.test.js (no HTTP, no real database).
+ *
+ * Driver selection (defaultDb): DB_DRIVER=pg forces `pg`,
+ * DB_DRIVER=neon forces the Neon driver; otherwise a DATABASE_URL
+ * whose hostname contains "neon.tech" uses the Neon driver and any
+ * other PostgreSQL URL (e.g. postgresql://…@localhost:5432/…) uses
+ * `pg`. The `pg` package is required lazily, only when selected.
  *
  * Schema (JSONB-document style mirroring the localStorage model):
  *   users(id, username UNIQUE, display_name, password_hash, role, active, created_at)
@@ -90,7 +100,7 @@ function safeLimit(v, def) {
 }
 function hasId(v) { return v != null && v !== ''; }
 
-/* ================= Neon implementation ================= */
+/* ================= Postgres implementation (Neon / pg) ================= */
 
 function createNeonDb(sql) {
   var initialized = null; // cached promise
@@ -606,20 +616,74 @@ function createMemoryDb() {
   return db;
 }
 
-/* Default DB (Neon) built lazily from DATABASE_URL. */
+/* Default DB built lazily from DATABASE_URL.
+ *
+ * Driver selection: DB_DRIVER=pg forces the standard pg driver,
+ * DB_DRIVER=neon forces the Neon serverless driver; otherwise a
+ * DATABASE_URL hostname containing "neon.tech" selects Neon and
+ * any other PostgreSQL URL (localhost, a VPS, …) selects pg. */
+function selectDriver(url, envDriver) {
+  var forced = String(envDriver || '').toLowerCase();
+  if (forced === 'pg') return 'pg';
+  if (forced === 'neon') return 'neon';
+  var host = '';
+  try { host = new URL(String(url || '')).hostname || ''; } catch (e) { host = ''; }
+  if (!host) host = String(url || '');
+  return host.indexOf('neon.tech') !== -1 ? 'neon' : 'pg';
+}
+
+/* Adapt a pg Pool/Client to the tagged-template sql shape that
+ * createNeonDb expects: sql`… ${value} …` becomes a parameterized
+ * query with $1..$n placeholders, resolving to the rows array. */
+function pgSql(pool) {
+  return async function sql(strings) {
+    var values = Array.prototype.slice.call(arguments, 1);
+    var text = strings[0];
+    for (var i = 0; i < values.length; i++) {
+      text += '$' + (i + 1) + strings[i + 1];
+    }
+    var result = await pool.query(text, values);
+    return result.rows;
+  };
+}
+
+/* Self-hosted PostgreSQL via the standard pg driver. Accepts a
+ * connection string or an existing Pool/Client (anything with a
+ * query(text, values) method). */
+function createPgDb(poolOrUrl) {
+  var pool = poolOrUrl;
+  if (!pool || typeof pool.query !== 'function') {
+    var Pool = require('pg').Pool;
+    pool = new Pool({ connectionString: String(poolOrUrl || '') });
+    if (typeof pool.on === 'function') {
+      pool.on('error', function (err) {
+        console.error('PostgreSQL pool error:', err && err.message || err);
+      });
+    }
+  }
+  var db = createNeonDb(pgSql(pool));
+  db.pool = pool;
+  return db;
+}
+
 var _defaultDb = null;
 function defaultDb() {
   if (_defaultDb) return _defaultDb;
   var url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is not set');
-  var neon = require('@neondatabase/serverless').neon;
-  _defaultDb = createNeonDb(neon(url));
+  if (selectDriver(url, process.env.DB_DRIVER) === 'neon') {
+    var neon = require('@neondatabase/serverless').neon;
+    _defaultDb = createNeonDb(neon(url));
+  } else {
+    _defaultDb = createPgDb(url);
+  }
   return _defaultDb;
 }
 var _testDb = null;
 function setDbForTests(db) { _testDb = db; }
 function getDb() { return _testDb || defaultDb(); }
 
-module.exports = { createNeonDb: createNeonDb, createMemoryDb: createMemoryDb,
+module.exports = { createNeonDb: createNeonDb, createPgDb: createPgDb, pgSql: pgSql,
+  selectDriver: selectDriver, createMemoryDb: createMemoryDb,
   getDb: getDb, setDbForTests: setDbForTests, nowISO: nowISO, toISO: toISO, clone: clone,
   normalizeSince: normalizeSince, normalizeTimestamp: normalizeTimestamp };
