@@ -17,6 +17,39 @@ load (the footer badge shows which one you are in):
   without the API. Everything runs in the browser with data in
   `localStorage` — fully offline, but per-device (the original behavior).
 
+## Deployment
+
+Two ways to put this app online with shared, multi-device live data:
+
+1. **Your own server (Hostinger, a VPS, or any Node.js hosting)** —
+   follow the step-by-step guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+   In short: create a free Neon Postgres database, upload the project,
+   run `npm install`, create your `.env` file (below), start the app
+   (`server.js`), open the one-time setup URL, then log in and change
+   the admin password.
+2. **Vercel** — see [Deploy on Vercel](#deploy-on-vercel-shared-cloud-data)
+   below; the app and data behave identically.
+
+### Creating your `.env` file
+
+The server reads its settings from a file named `.env` in the project
+folder. The repo ships a template, `.env.example` — copy it to `.env`
+and fill in your own values:
+
+- `DATABASE_URL` — your Neon Postgres connection string
+  (Neon console → your project → **Connect** → copy the string).
+- `JWT_SECRET` — a long random string that signs login tokens.
+  Generate one with `openssl rand -hex 32`.
+- `SETUP_TOKEN` — any random string; it guards the one-time
+  `/api/setup` address. **Remove it after first setup** and restart.
+- `PORT` — `3000`, unless your host sets the port automatically
+  (then you can delete the line).
+
+**Never commit, share, or upload your real `.env` file** — it
+contains your database password. Only the placeholder template
+`.env.example` belongs in Git. The full walkthrough, with a filled
+example, is in [DEPLOYMENT.md](DEPLOYMENT.md) (Step 4).
+
 ## Deploy on Vercel (shared cloud data)
 
 One-time setup, about five minutes:

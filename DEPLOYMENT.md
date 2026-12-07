@@ -15,7 +15,9 @@ needed — just copy, paste, and click.
      installed works too.
 2. **A free Neon Postgres database** — this is where all tournament
    data lives, so every device sees the same live scores.
-3. **The project zip** (`cricket-tournament-app.zip`).
+3. **The project files** — download them from GitHub
+   (**Code → Download ZIP** on the repository page) or use the
+   project zip you were given.
 
 ## Step 1 — Create the free database (Neon)
 
@@ -30,7 +32,7 @@ needed — just copy, paste, and click.
 
 1. In your hosting control panel, open the **File Manager** (or use
    FTP/SFTP).
-2. Upload `cricket-tournament-app.zip` into your app folder and
+2. Upload the project zip into your app folder and
    **extract/unzip** it there. You should see `server.js`,
    `index.html`, `package.json`, and folders like `js/`, `api/`.
 
@@ -46,27 +48,42 @@ This downloads the three small libraries the server needs. (On
 Hostinger's Node.js app screen there is also an "Install" button that
 does the same thing.)
 
-## Step 4 — Create your `.env` file
+## Step 4 — Create the `.env` file
 
-In the app folder, create a file named exactly `.env` (copy
-`.env.example` and rename it). Fill in your own values:
+The server reads its settings from a file named `.env` in the app
+folder. Create it step by step:
 
-```
-DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
-JWT_SECRET=replace-with-a-long-random-string
-SETUP_TOKEN=replace-with-any-random-string
-PORT=3000
-```
+1. In the app folder, find the template file **`.env.example`**.
+2. **Copy** it and rename the copy to exactly **`.env`**
+   (on Linux/SSH: `cp .env.example .env`).
+3. Open `.env` in a text editor and replace every placeholder with
+   your own value, like this filled example (placeholders only —
+   your real values will differ):
 
-- `DATABASE_URL` — the Neon string from Step 1.
-- `JWT_SECRET` — any long random text. Generate one with
-  `openssl rand -hex 32`, or mash your keyboard for 40+ characters.
-- `SETUP_TOKEN` — any random word/string; used once in Step 6.
-- `PORT` — leave as `3000`, unless your host tells you a different
-  port (many hosts set it automatically; then you can delete the line).
+   ```
+   DATABASE_URL=postgresql://neondb_owner:your-neon-password@ep-example-123456.aws.neon.tech/neondb?sslmode=require
+   JWT_SECRET=9f2c...a-long-random-hex-string...e41b
+   SETUP_TOKEN=my-one-time-setup-word-7391
+   PORT=3000
+   ```
 
-**Never share this file or upload it anywhere public** — it contains
-your database password.
+4. Where each value comes from:
+   - `DATABASE_URL` — the Neon connection string from Step 1
+     (Neon console → your project → **Connect** → copy the string).
+   - `JWT_SECRET` — any long random text; it signs login tokens.
+     Generate one with `openssl rand -hex 32`, or use 40+ random
+     characters.
+   - `SETUP_TOKEN` — any random string you invent; it guards the
+     one-time setup address in Step 6. You will **remove it in
+     Step 8** after setup.
+   - `PORT` — leave as `3000`, unless your host tells you a
+     different port (many hosts set it automatically; then you can
+     delete the line).
+5. Save the file. Keep the name exactly `.env` (no `.txt` ending).
+
+**Never commit, share, or upload your real `.env` file anywhere
+public** — it contains your database password. Only the placeholder
+template `.env.example` belongs in Git or in a shared zip.
 
 ## Step 5 — Start the app
 
