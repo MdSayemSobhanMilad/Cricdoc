@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const ScrollKeeper = require('../js/scrollkeeper.js');
+const ScrollKeeper = require('../public/js/scrollkeeper.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {

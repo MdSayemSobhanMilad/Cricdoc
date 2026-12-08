@@ -21,12 +21,12 @@ function makeStorage() {
 global.localStorage = makeStorage();
 global.sessionStorage = makeStorage();
 
-const Settings = require('../js/settings.js'); // sets global.Settings (storage.js depends on it)
-const Scoring = require('../js/scoring.js');
-const Stats = require('../js/stats.js');
-const Points = require('../js/points.js');
-require('../js/permissions.js'); // sets global.Permissions (undo permission checks)
-const Storage = require('../js/storage.js');
+const Settings = require('../public/js/settings.js'); // sets global.Settings (storage.js depends on it)
+const Scoring = require('../public/js/scoring.js');
+const Stats = require('../public/js/stats.js');
+const Points = require('../public/js/points.js');
+require('../public/js/permissions.js'); // sets global.Permissions (undo permission checks)
+const Storage = require('../public/js/storage.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {

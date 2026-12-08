@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const Pdf = require('../js/pdf.js');
+const Pdf = require('../public/js/pdf.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {

@@ -7,9 +7,9 @@
 process.env.JWT_SECRET = 'test-secret-for-api-tests';
 process.env.SETUP_TOKEN = 'test-setup-token';
 
-var Db = require('../api/_lib/db.js');
-var Auth = require('../api/_lib/auth.js');
-var H = require('../api/_lib/handlers.js');
+var Db = require('../lib/db.js');
+var Auth = require('../lib/auth.js');
+var H = require('../lib/handlers.js');
 
 var passed = 0, failed = 0;
 function check(name, cond) {
@@ -287,17 +287,17 @@ function scoreData(matchId, balls) {
   check('matches cascaded', (await db.getMatch('m_1')) === null);
   check('score cascaded', (await db.getScore('m_1')) === null);
 
-  section('Grouped entry routing (Vercel file routing simulation)');
-  var dispatch = require('../api/_lib/dispatch.js');
-  var entrySingle = require('../api/[action].js');
-  var entryAuth = require('../api/auth/[action].js');
-  var entryTournament = require('../api/tournaments/[id].js');
-  var entryAssignments = require('../api/tournaments/[id]/assignments.js');
-  var entryAssignmentUser = require('../api/tournaments/[id]/assignments/[userId].js');
-  var entryMatch = require('../api/matches/[id].js');
-  var entryResetScore = require('../api/matches/[id]/reset-score.js');
-  var entryScore = require('../api/scores/[matchId].js');
-  var entryUser = require('../api/users/[id].js');
+  section('Grouped entry routing (Next.js route dispatch simulation)');
+  var dispatch = require('../lib/dispatch.js');
+  var entrySingle = dispatch.singleAction;
+  var entryAuth = dispatch.authAction;
+  var entryTournament = dispatch.tournament;
+  var entryAssignments = dispatch.tournamentAssignments;
+  var entryAssignmentUser = dispatch.tournamentAssignmentUser;
+  var entryMatch = dispatch.match;
+  var entryResetScore = dispatch.matchResetScore;
+  var entryScore = dispatch.score;
+  var entryUser = dispatch.user;
 
   check('single entry knows health/setup/state/changes/settings/export/import/reset/activity/users',
     ['health', 'setup', 'state', 'changes', 'settings', 'export', 'import', 'reset', 'activity', 'users']

@@ -3,9 +3,9 @@
  * Run: node tests/scoring.test.js   (exit code 0 = all pass)
  */
 'use strict';
-const Scoring = require('../js/scoring.js');
-const Points = require('../js/points.js');
-const Settings = require('../js/settings.js');
+const Scoring = require('../public/js/scoring.js');
+const Points = require('../public/js/points.js');
+const Settings = require('../public/js/settings.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {

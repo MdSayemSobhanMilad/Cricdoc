@@ -5,7 +5,9 @@ own **VPS** (Ubuntu 22.04 or 24.04), the classic way:
 
 - **PostgreSQL** installed on the server holds all the data
   (this app uses PostgreSQL — not MySQL).
-- **Node.js** runs the app itself (port 3000, kept alive by **PM2**).
+- **Node.js** runs the app itself — Cricdoc is a **Next.js** app:
+  you compile it once with `npm run build`, then `npm start`
+  serves it on port 3000, kept alive by **PM2**.
 - **Apache** sits in front as the web server (virtual host +
   reverse proxy), serving your domain over **HTTPS**.
 
@@ -92,17 +94,22 @@ apt install -y apache2 git
 systemctl status apache2   # should say "active (running)"
 ```
 
-## Step 5 — Get the code and install dependencies
+## Step 5 — Get the code, install dependencies, build
 
 ```bash
 git clone https://github.com/MdSayemSobhanMilad/Cricdoc.git /var/www/cricdoc
 cd /var/www/cricdoc
-npm install --omit=dev
+npm install
 ```
+
+Cricdoc is a Next.js project, so the code must be compiled before
+it can run. You do that in Step 7 with `npm run build` (after the
+`.env` file exists in Step 6) — the build produces the optimized
+`.next/` folder that `npm start` serves.
 
 (No GitHub access from the server? Upload the project zip instead
 and unzip it into `/var/www/cricdoc`, then run the same
-`npm install --omit=dev`.)
+`npm install`.)
 
 ## Step 6 — Create the `.env` file
 
@@ -160,19 +167,27 @@ folder. Create it step by step:
 public** — it contains your database password. Only the placeholder
 template `.env.example` belongs in Git.
 
-## Step 7 — Test run
+## Step 7 — Build, then test run
 
-Start the app once by hand and check it answers:
+First compile the Next.js production build:
 
 ```bash
 cd /var/www/cricdoc
-node server.js
+npm run build
+```
+
+The build ends with a route table listing `/` and `/api/[...path]`.
+Then start the app once by hand and check it answers:
+
+```bash
+npm start
 ```
 
 You should see a line like:
 
 ```
-[cricket] listening on http://0.0.0.0:3000 (db: postgresql (pg driver))
+✓ Ready in ...ms
+- Local: http://localhost:3000
 ```
 
 In a second SSH session:
@@ -192,7 +207,7 @@ PM2 keeps the app running and restarts it after crashes and reboots:
 ```bash
 npm install -g pm2
 cd /var/www/cricdoc
-pm2 start server.js --name cricdoc
+pm2 start npm --name cricdoc -- start
 pm2 save
 pm2 startup
 ```
@@ -319,9 +334,13 @@ any other deployment of this app.
 ```bash
 cd /var/www/cricdoc
 git pull
-npm install --omit=dev
+npm install
+npm run build
 pm2 restart cricdoc
 ```
+
+The `npm run build` step is required after every update — `npm
+start` serves the compiled `.next/` build, not the raw source.
 
 Your `.env` file and database are untouched by updates.
 
@@ -338,16 +357,18 @@ Your `.env` file and database are untouched by updates.
   `tail -n 50 /var/log/apache2/error.log` and
   `tail -n 50 /var/log/apache2/cricdoc-error.log`.
 - **App log shows `DATABASE_URL is not set`** — the `.env` file is
-  missing or in the wrong folder. It must sit next to `server.js`
+  missing or in the wrong folder. It must sit in the project root
   (`/var/www/cricdoc/.env`), then `pm2 restart cricdoc`.
 - **App log shows a database connection error** — PostgreSQL is
   down or the password is wrong. Check
   `systemctl status postgresql`, then re-run the Step 3 verify
   command with the exact password from `.env`.
 - **`EADDRINUSE` / port already in use** — something else is on
-  port 3000 (often an old `node server.js` from Step 7). Stop it,
+  port 3000 (often an old `npm start` from Step 7). Stop it,
   or change `PORT` in `.env` **and** the `ProxyPass` port in the
   Apache vhost to match.
+- **Site shows an old version after updating** — the build was not
+  refreshed. Run `npm run build` again, then `pm2 restart cricdoc`.
 - **Health check says `"setup":false` after setup** — the setup
   URL was opened with a wrong token, or the app was restarted
   against a different database. Re-open the Step 11 URL with the

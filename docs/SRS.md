@@ -4,15 +4,15 @@
 
 | Field | Detail |
 |---|---|
-| Project | Cricket Tournament & Live Scoring — vanilla-JS web app with optional Vercel cloud backend |
+| Project | Cricket Tournament & Live Scoring — Next.js web app (vanilla-JS UI in public/) with PostgreSQL cloud backend |
 | Author / Owner | Md Sayem Sobhan Milad |
 | Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (self-hosting variant; the Vercel deployment lives in cricket-tournament-live-scoring) |
-| Document version | 2.0.6 |
+| Document version | 2.0.7 |
 | Date | 8 December 2026 |
-| Application version | v8.4.0 (v8.3.0 + VPS deployment: self-hosted PostgreSQL via the standard `pg` driver with automatic driver selection, full VPS guide with Apache virtual host, PM2 and HTTPS — see FR-API-16/17; v8.3.0 self-hosting `server.js`; v8.2.1 session-race fix; v8.2 grouped API functions and watermark hardening) |
-| Technology | Plain HTML5, CSS3, vanilla JavaScript (ES5-style, UMD modules); no frontend frameworks, no build tools, no external/CDN resources. Cloud mode adds plain Node.js server code (`api/`, `server.js`) |
+| Application version | v9.0.0 (Next.js migration: App Router API route handler over the same dispatcher/handlers, `npm run build` deployment, UI preserved byte-for-byte in `public/` — see FR-API-15/16; v8.4.0 VPS deployment with self-hosted PostgreSQL via the standard `pg` driver and automatic driver selection — FR-API-17; v8.2.1 session-race fix; v8.2 watermark hardening) |
+| Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, PostgreSQL data layer). Build: `npm run build`; run: `npm start` |
 | Data storage | Cloud mode: PostgreSQL (JSONB documents) — self-hosted on a VPS via the `pg` driver, or Neon Postgres on Vercel; Local mode: browser `localStorage` (session in `sessionStorage`) |
-| Deployment | VPS (Ubuntu: Node.js + PostgreSQL + Apache reverse proxy + PM2 + Let's Encrypt — Appendix E), or Vercel (static frontend + `api/` functions) with Neon Serverless Postgres (Appendix D) |
+| Deployment | VPS (Ubuntu: Node.js + PostgreSQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix E), or Vercel (Next.js preset, automatic build) with Neon Serverless Postgres (Appendix D) |
 
 ---
 
@@ -85,7 +85,7 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 
 1. Project repository: https://github.com/MdSayemSobhanMilad/cricket-tournament-live-scoring
 2. `README.md` in the repository (run instructions, schema, permission matrix).
-3. Source modules: `js/scoring.js`, `js/points.js`, `js/settings.js`, `js/stats.js`, `js/storage.js`, `js/auth.js`, `js/permissions.js`, `js/scrollkeeper.js`, `js/pdf.js`, `js/config.js`, `js/backend.js`, `js/app.js`; cloud API: nine grouped entry files (`api/[action].js`, `api/auth/[action].js`, `api/tournaments/[id].js`, `api/tournaments/[id]/assignments.js`, `api/tournaments/[id]/assignments/[userId].js`, `api/matches/[id].js`, `api/matches/[id]/reset-score.js`, `api/scores/[matchId].js`, `api/users/[id].js`) delegating to `api/_lib/dispatch.js`, plus `api/_lib/db.js`, `api/_lib/auth.js`, `api/_lib/handlers.js`, `api/_lib/http.js`.
+3. Source modules: frontend `public/js/scoring.js`, `public/js/points.js`, `public/js/settings.js`, `public/js/stats.js`, `public/js/storage.js`, `public/js/auth.js`, `public/js/permissions.js`, `public/js/scrollkeeper.js`, `public/js/pdf.js`, `public/js/config.js`, `public/js/backend.js`, `public/js/app.js` with `public/index.html` + `public/css/styles.css`; cloud API: one Next.js catch-all route handler (`app/api/[...path]/route.js`) adapting requests to the shared dispatcher `lib/dispatch.js`, plus `lib/db.js`, `lib/auth.js`, `lib/handlers.js`, `lib/http.js`; Next.js shell `app/layout.js`, `app/page.js`, `next.config.mjs`.
 4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js` (230 automated tests).
 5. Vercel documentation (serverless functions, environment variables) and Neon documentation (`@neondatabase/serverless` driver, Vercel Marketplace integration).
 
@@ -107,7 +107,7 @@ The product is a static web application with an optional cloud tier. In **local 
 - **Storage layer**: schema, seeding/migration, CRUD, undo/redo stacks, export/import, activity logging (local mode); pure score operations (`scoreOps`) shared with the cloud backend.
 - **Auth & permissions layer**: session handling and a central `can(action, resource)` authorization helper — the same UMD module is required by the API, so server enforcement cannot drift from client rules.
 - **Backend layer** (`js/backend.js`): mode detection (probe `/api/health`), local/cloud facades with identical read APIs, cloud bootstrap + 5 s watermark polling, and version-checked score writes with 409 recompute-and-retry.
-- **Cloud API layer** (`api/_lib/`): Neon data access (JSONB documents, version-checked scores, tombstones), bcrypt/JWT auth with dataset-epoch invalidation, and endpoint handlers that re-check every permission server-side.
+- **Cloud API layer** (`app/api/[...path]/route.js` + `lib/`): Next.js route handler adapting requests to the shared dispatcher; PostgreSQL data access (JSONB documents, version-checked scores, tombstones; `pg` driver self-hosted, Neon driver on Vercel — FR-API-17), bcrypt/JWT auth with dataset-epoch invalidation, and endpoint handlers that re-check every permission server-side.
 - **Presentation layer**: hash-routed SPA views, scoring pad UI, toasts/modals, live refresh (cross-tab locally; cross-device in cloud mode).
 
 ### 2.2 Product Functions (Summary)
@@ -139,7 +139,7 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 
 - Any modern desktop or mobile browser with JavaScript enabled (Chrome, Edge, Firefox, Safari, Android browsers).
 - Local mode: runs from `file://` (double-click `index.html`) or any static host; no internet connection required at runtime.
-- Cloud mode: hosted on Vercel (static frontend + Node.js serverless functions) with Neon Postgres (free tiers suffice for a tournament); clients need an internet connection. Deployment is dashboard-only (Appendix D).
+- Cloud mode: hosted on a VPS (Next.js + self-hosted PostgreSQL, Appendix E) or on Vercel (Next.js preset) with Neon Postgres (free tiers suffice for a tournament); clients need an internet connection.
 - Responsive, mobile-first layout; scoring pad is thumb-operated.
 - Development/test environment: Node.js (`npm test` runs all suites; the API suite uses an in-memory database double, no live services needed).
 
@@ -368,10 +368,10 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 - **FR-API-12 (activity)** — The server shall log key mutations itself (setup seed, logins, user create/update/reset-password/delete, assignment add/remove, full export, import, reset) with the caller's userId. `POST /api/activity` accepts client-posted UI-level entries (ball/undo/redo/swap/toss/XI/start/finish etc.) for logged-in users with length validation, preserving the local log's exact texts; `GET /api/activity` (admin) returns the latest 200. The log retains the latest 1000 entries.
 - **FR-API-13 (stamps & retention)** — Every mutation stamps `updated_at` server-side; scores bump `version`. Tombstones are pruned after 7 days; watermark filters use `>=` so same-millisecond mutations are never missed (clients dedupe by version/timestamp equality).
 - **FR-API-14 (local-mode parity)** — Local mode shall keep all v7 behavior and tests unchanged; the backend refactor (pure `scoreOps`, async facades) shall not change local storage keys, formats, or user-visible behavior.
-- **FR-API-15 (grouped-function packaging)** — The cloud API shall ship as nine grouped Vercel serverless functions — `api/[action].js` (health, setup, state, changes, settings, export, import, reset, activity, users-create), `api/auth/[action].js` (login, me, change-password), `api/tournaments/[id].js`, `api/tournaments/[id]/assignments.js`, `api/tournaments/[id]/assignments/[userId].js`, `api/matches/[id].js`, `api/matches/[id]/reset-score.js`, `api/scores/[matchId].js`, `api/users/[id].js` — each a thin entry delegating to the shared dispatcher `api/_lib/dispatch.js` over `api/_lib/handlers.js` (helpers under `api/_lib/` are not functions), keeping the deployment within Vercel's Hobby-plan limit of 12 Serverless Functions per deployment. This replaces the v8.1 single catch-all (`api/[...path].js`): in production, Vercel's non-framework catch-all matched only single-segment paths, so multi-segment routes (`/api/auth/login`, `/api/tournaments/:id`, …) returned the platform 404 and login failed — grouped dynamic files route every segment shape natively. Every endpoint URL, status code, and body in FR-API-02…12 shall be unchanged; every frontend fetch URL maps to exactly one entry file under Vercel precedence (static segment beats `[dynamic]`; segment counts differ, so `[action]` never swallows `/api/users/:id`); route params reach handlers URL-decoded and merged with query-string values exactly as file routing provides them; unknown actions/paths return `404 {error:'not-found'}` and known routes with unsupported methods return 405; health/setup keep their pre-setup exemption.
+- **FR-API-15 (Next.js route-handler packaging)** — The cloud API shall ship as a single Next.js App Router catch-all route handler, `app/api/[...path]/route.js` (Node.js runtime, force-dynamic), exporting GET/POST/PUT/DELETE. It shall adapt each Next Request (method, URL, headers, JSON body) to the `(req, res)` shape the shared dispatcher `lib/dispatch.js` and HTTP adapter `lib/http.js` expect, route by path shape to the same dispatch exports as the previous grouped Vercel functions (single-segment actions, `auth/*`, `tournaments/:id[/assignments[/:userId]]`, `matches/:id[/reset-score]`, `scores/:matchId`, `users/:id`), and return the captured status/JSON via `NextResponse`. Every endpoint URL, status code, and body in FR-API-02…12 shall be unchanged; route params reach handlers URL-decoded and merged with query-string values; unknown actions/paths return `404 {error:'not-found'}` and known routes with unsupported methods return 405; health/setup keep their pre-setup exemption. The frontend shall be preserved byte-for-byte: `index.html`, `css/`, and `js/` move under `public/` unchanged, and a `next.config.mjs` beforeFiles rewrite serves `/index.html` at `/` so the hash-routed SPA and all `/api/*` fetch URLs behave exactly as before. Database/auth drivers (`pg`, `bcryptjs`, `jsonwebtoken`, `@neondatabase/serverless`) shall be declared `serverExternalPackages`. This packaging replaces the v8.2 nine grouped Vercel functions and the v8.3.0 `server.js`: one codebase now runs identically on a VPS (`npm run build` + `npm start`) and on Vercel (Next.js preset).
 
-- **FR-API-16 (self-hosting)** — The cloud deployment shall also run on a generic Node.js host (Node 18+; e.g. a Hostinger Node.js app or a VPS) via `server.js`, a zero-dependency plain-Node server started with `npm start`. It shall: load configuration from environment variables, optionally parsed from a `.env` file beside it (`KEY=VALUE`, never overriding already-set variables; template `.env.example` with placeholders only); route `/api/*` by path shape to the same `api/_lib/dispatch.js` exports as the Vercel grouped functions (FR-API-15), so endpoint URLs, statuses, and bodies are identical across hosts, with unknown API paths returning `404 {error:'not-found'}`; serve the static frontend from the app root with correct MIME types and `no-cache` for HTML/JS/CSS, an `index.html` fallback for extensionless paths (hash-routed SPA), and 404 for other unknown paths; refuse to serve dotfiles (including `.env`), `node_modules/`, `tests/`, `api/` sources, `server.js`, package files, and `*.zip`, and reject path traversal outside the app root; listen on `PORT` (default 3000) on `0.0.0.0` and shut down gracefully on SIGTERM. `CRICKET_DB=memory` shall select the in-memory data layer as an explicitly non-persistent demo mode with a startup warning. First-time setup follows the same flow as FR-API-02 (`/api/setup?token=…` once, log in, change the admin password, remove `SETUP_TOKEN`, restart). A step-by-step VPS deployment guide (`DEPLOYMENT.md`, Appendix E) shall document the full server process: Ubuntu preparation and firewall, Node.js 20, PostgreSQL installation and database/user creation, Apache installation, code checkout, `.env` creation, PM2 process management, an Apache virtual host with `mod_proxy` reverse proxy to the app port, Let's Encrypt HTTPS via Certbot's Apache plugin, first-time setup, `pg_dump` backups, updates, and troubleshooting. The Vercel deployment shall be unaffected by `server.js`.
-- **FR-API-17 (PostgreSQL drivers)** — The data-access layer shall run against any PostgreSQL 13+ server through one tagged-template SQL interface (`api/_lib/db.js`). Two drivers shall be supported: the standard `pg` driver for self-hosted PostgreSQL (e.g. `postgresql://cricdoc:…@localhost:5432/cricdoc` on a VPS), adapted by a shim (`pgSql`) that rewrites template interpolations to `$1..$n` parameters and returns result rows; and the `@neondatabase/serverless` driver for Neon-hosted databases. Driver selection shall be automatic: `DB_DRIVER=pg` or `DB_DRIVER=neon` forces a driver; otherwise a `DATABASE_URL` hostname containing `neon.tech` selects Neon and any other PostgreSQL URL selects `pg`. The `pg` package shall be required lazily, only when selected. All queries, schema DDL, JSONB handling, timestamp normalization, and version-checked score writes shall behave identically on both drivers (pg `Date`/`jsonb` values are normalized by the existing row mappers).
+- **FR-API-16 (self-hosting)** — The cloud deployment shall run on a generic Node.js host (Node 18+; e.g. a VPS) as a Next.js production server: `npm install`, create `.env` (Next.js loads it natively; template `.env.example` with placeholders only), `npm run build`, then `npm start` (listens on `PORT`, default 3000). The same `/api/*` routing as FR-API-15 applies, with unknown API paths returning `404 {error:'not-found'}`; static assets are served from `public/` by Next.js (dotfiles such as `.env` are never served). `CRICKET_DB=memory` shall select the in-memory data layer as an explicitly non-persistent demo mode with a startup warning. First-time setup follows the same flow as FR-API-02 (`/api/setup?token=<redacted> once, log in, change the admin password, remove `SETUP_TOKEN`, restart). A step-by-step VPS deployment guide (`DEPLOYMENT.md`, Appendix E) shall document the full server process: Ubuntu preparation and firewall, Node.js 20, PostgreSQL installation and database/user creation, Apache installation, code checkout, `.env` creation, `npm run build`, PM2 process management (`pm2 start npm --name cricdoc -- start`), an Apache virtual host with `mod_proxy` reverse proxy to the app port, Let's Encrypt HTTPS via Certbot's Apache plugin, first-time setup, `pg_dump` backups, updates (`git pull && npm install && npm run build && pm2 restart cricdoc`), and troubleshooting.
+- **FR-API-17 (PostgreSQL drivers)** — The data-access layer shall run against any PostgreSQL 13+ server through one tagged-template SQL interface (`lib/db.js`). Two drivers shall be supported: the standard `pg` driver for self-hosted PostgreSQL (e.g. `postgresql://cricdoc:…@localhost:5432/cricdoc` on a VPS), adapted by a shim (`pgSql`) that rewrites template interpolations to `$1..$n` parameters and returns result rows; and the `@neondatabase/serverless` driver for Neon-hosted databases. Driver selection shall be automatic: `DB_DRIVER=pg` or `DB_DRIVER=neon` forces a driver; otherwise a `DATABASE_URL` hostname containing `neon.tech` selects Neon and any other PostgreSQL URL selects `pg`. The `pg` package shall be required lazily, only when selected. All queries, schema DDL, JSONB handling, timestamp normalization, and version-checked score writes shall behave identically on both drivers (pg `Date`/`jsonb` values are normalized by the existing row mappers).
 
 ---
 
@@ -457,7 +457,7 @@ JSONB-document style mirroring the local model (entity bodies are the same JSON 
 | `tombstones` | `id TEXT, kind TEXT, at TIMESTAMPTZ, PK(id,kind)` (pruned after 7 days) |
 | `meta` | `key TEXT PK, value TEXT` (dataset epoch, seed flags) |
 
-The data-access layer (`api/_lib/db.js`) exposes one interface over a single tagged-template SQL core: the `pg` driver for self-hosted PostgreSQL (via the `pgSql` shim), the Neon serverless driver for Neon-hosted databases (automatic selection per FR-API-17), and an in-memory double with identical semantics for tests (including version-checked score writes and `>=` watermark filtering).
+The data-access layer (`lib/db.js`) exposes one interface over a single tagged-template SQL core: the `pg` driver for self-hosted PostgreSQL (via the `pgSql` shim), the Neon serverless driver for Neon-hosted databases (automatic selection per FR-API-17), and an in-memory double with identical semantics for tests (including version-checked score writes and `>=` watermark filtering).
 
 ---
 
@@ -543,7 +543,7 @@ Hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewer > Public*
 
 ## 9. Verification & Validation
 
-Automated Node test suites (run: `npm test`, or `node tests/<suite>.test.js` individually), 252 tests total, all passing at v8.4.0:
+Automated Node test suites (run: `npm run build` once, then `npm test`, or `node tests/<suite>.test.js` individually), 255 tests total, all passing at v9.0.0:
 
 | Suite | Tests | Coverage |
 |---|---|---|
@@ -554,10 +554,10 @@ Automated Node test suites (run: `npm test`, or `node tests/<suite>.test.js` ind
 | `tests/pdf.test.js` | 7 | PDF structure and xref offsets, content/footers, multi-page pagination, WinAnsi sanitization, model assembly, filenames |
 | `tests/api.test.js` | 147 | Cloud handlers vs in-memory DB: setup idempotency + token guard, login (ok/bad/deactivated), JWT requirement + epoch invalidation after reset/import, user management + delete reference-stripping, assignments (co-organizer cannot grant co-owner, owner protected, self-removal, assignments-via-PUT rejected, stale PUT 409), match diff-authorization (edit/setup/score/award/scorers groups, standalone squad lock, tournament move, status transitions), score version conflicts (409 + retry, redo round-trip, completed lock, organizer-only MoM), state/changes watermarks + tombstones + epoch refetch, private-tournament visibility, delete permissions + cascades (incl. co-owner), export/import round-trip, legacy FNV password upgrade to bcrypt, activity logging, factory reset reseeding; grouped-entry routing simulation (Vercel `req.query` params: login/me/change-password, nested assignment params, encoded ids, 404/405); watermark robustness regression (`since=0`/malformed/missing → 200; fake-SQL Neon binding checks for canonical ISO + `::timestamptz` casts) |
 | `tests/backend-race.test.js` | 8 | Cloud session race (FR-API-03 guard): stale public state/changes/401 resolving after login leave the session intact (token, currentUser, private data); genuine expiry with the current token still fires authLost; superseded-token 401 ignored; login resolving after logout discarded. Deterministic deferred-fetch harness over the real `js/backend.js` |
-| `tests/server.test.js` | 9 | Self-hosting server (FR-API-16): spawns `server.js` in memory demo mode on an ephemeral port — static HTML serving, health before setup, setup token guard (403) + seeding, admin login, authenticated state, blocked `.env`/`server.js` (404), unknown API path 404 JSON |
+| `tests/nextapi.test.js` | 12 | Next.js production server (FR-API-15/16): spawns `next start` (PORT env, memory demo mode) — SPA served at `/` via the rewrite, `/js/backend.js` asset, health before setup, setup token guard (403) + seeding, admin login, authenticated state, tournament + match + score round-trip, stale-score 409, `/api/changes` watermark 200, `.env` not served (404), unknown API path 404 JSON |
 | `tests/pgdb.test.js` | 13 | Self-hosted PostgreSQL driver (FR-API-17): pgSql shim placeholder numbering/value order/cast adjacency/rows passthrough, driver selection (neon.tech host → Neon; localhost/VPS → pg; DB_DRIVER overrides; invalid URL fallback), createPgDb over a fake pool (DDL init shape, to_regclass init check, version-checked score insert parameterization with Date→ISO conversion, lower() username lookup, pool exposure) |
 
-Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real Vercel route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — cloud detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v8.4.0, a real-PostgreSQL integration check ran `server.js` against a live PostgreSQL cluster through the `pg` driver (FR-API-17): pg-driver startup log, health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, score persistence across a server restart, and schema verification (9 tables + seeded admin row) — 15/15 checks. Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
+Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real Vercel route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — cloud detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v9.0.0, a real-PostgreSQL integration check ran the built Next.js server (`next start`) against a live PostgreSQL cluster through the `pg` driver (FR-API-17): health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, and score + tournament persistence across a server restart — 14/14 checks (the v8.4.0 run additionally verified schema shape: 9 tables + seeded admin row). Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
 
 Acceptance criteria (all met at v8): a scorer can run a full match end-to-end (setup → score → result → points/stats/MoM → PDF) on a phone browser offline (local mode) or against the cloud deployment, in a tournament or as a standalone match; a refresh mid-match restores exact state; public viewers see live updates (same-browser tabs locally; any device in cloud mode); undo/redo/swap behave per FR-UND/FR-SWP; Delete match is findable on every Fixtures row and match page (FR-DEL); a co-owner can score, manage, and delete the tournament exactly like the owner while the Owner (creator) remains protected (FR-ACC-09/10); generated PDFs open in standard readers (`pdfinfo`-validated); in cloud mode two scorers on different devices cannot lose or double-count a ball (FR-API-09) and no permission can be bypassed by calling the API directly (FR-API-06).
 
@@ -589,7 +589,7 @@ Candidate future enhancements: push-based live sync (WebSocket/SSE); super-over 
 
 ### Appendix D — Cloud Deployment (Vercel + Neon)
 
-1. In Vercel, *Add New → Project* and import the GitHub repository. Framework preset: **Other**; root directory: repo root; no build command.
+1. In Vercel, *Add New → Project* and import the GitHub repository. Framework preset: **Next.js** (auto-detected); root directory: repo root; Vercel runs `npm run build` automatically.
 2. *Storage → Marketplace → Neon Serverless Postgres* → free plan → **Connect** (provisions the database and injects `DATABASE_URL`).
 3. *Settings → Environment Variables*: add `JWT_SECRET` (long random string) and `SETUP_TOKEN` (random string).
 4. Deploy (or redeploy after steps 2–3).
@@ -597,23 +597,23 @@ Candidate future enhancements: push-based live sync (WebSocket/SSE); super-over 
 6. Log in as `admin` / `admin123`, change the password, create helper accounts, and assign co-owners/scorers — they now work from their own devices.
 7. Migrating local data: export the full dataset JSON in local mode (Admin → Data), then import it in cloud mode as admin (FR-DAT-01); legacy passwords keep working and upgrade to bcrypt on first login.
 
-The API deploys as nine grouped serverless functions (FR-API-15), so the free Hobby plan's 12-function-per-deployment limit is satisfied with room to spare; no paid plan is required. (Do not collapse them into a single `api/[...path].js` catch-all: in this non-framework setup the catch-all only matched single-segment paths in production, breaking multi-segment routes such as `/api/auth/login`.)
+The API deploys as the Next.js route handler `app/api/[...path]/route.js` (FR-API-15) — native App Router catch-all routing, so every multi-segment route (`/api/auth/login`, `/api/tournaments/:id`, …) is handled; no paid plan is required.
 
 ### Appendix E — VPS Deployment (Self-Hosted PostgreSQL + Apache)
 
-The same project runs on your own VPS (Ubuntu 22.04/24.04) via `server.js` (FR-API-16) with PostgreSQL on the same machine (FR-API-17); the full step-by-step guide with exact commands is `DEPLOYMENT.md` in the project root. Summary:
+The same project runs on your own VPS (Ubuntu 22.04/24.04) as a Next.js production server (FR-API-16) with PostgreSQL on the same machine (FR-API-17); the full step-by-step guide with exact commands is `DEPLOYMENT.md` in the project root. Summary:
 
 1. Prepare the server: `apt update && apt upgrade -y`; firewall (`ufw`) allows OpenSSH, 80, 443. Point the domain's A record at the VPS IP.
 2. Install Node.js 20 LTS (NodeSource `setup_20.x`), PostgreSQL, Apache, and Git (`apt install -y nodejs postgresql apache2 git`).
 3. Create the database: `CREATE DATABASE cricdoc; CREATE USER cricdoc WITH PASSWORD '…'; GRANT ALL PRIVILEGES ON DATABASE cricdoc TO cricdoc;` plus `GRANT ALL ON SCHEMA public TO cricdoc;` (required on PostgreSQL 15+). Verify with `psql "postgresql://cricdoc:…@localhost:5432/cricdoc" -c "select 1"`.
-4. Clone the repo to `/var/www/cricdoc`; `npm install --omit=dev`.
+4. Clone the repo to `/var/www/cricdoc`; `npm install`.
 5. Create `.env` from `.env.example`: `DATABASE_URL=postgresql://cricdoc:…@localhost:5432/cricdoc`, `JWT_SECRET` and `SETUP_TOKEN` from `openssl rand -hex 32`, `PORT=3000`; `chmod 600 .env`.
-6. Test run (`node server.js`; `curl http://localhost:3000/api/health`), then run permanently under PM2 (`pm2 start server.js --name cricdoc`, `pm2 save`, `pm2 startup`).
+6. Build and test run (`npm run build`; `npm start`; `curl http://localhost:3000/api/health`), then run permanently under PM2 (`pm2 start npm --name cricdoc -- start`, `pm2 save`, `pm2 startup`).
 7. Apache virtual host: `a2enmod proxy proxy_http headers ssl rewrite`; `/etc/apache2/sites-available/cricdoc.conf` with `ServerName`, `ProxyPreserveHost On`, `ProxyPass`/`ProxyPassReverse` to `http://127.0.0.1:3000/`, `RequestHeader set X-Forwarded-Proto "http"`, and per-site logs; `a2ensite cricdoc`, `a2dissite 000-default`, `apache2ctl configtest`, `systemctl reload apache2`.
 8. HTTPS: `apt install -y certbot python3-certbot-apache`; `certbot --apache -d your-domain` (auto-renewing).
 9. First-time setup: visit `https://your-domain/api/setup?token=…` once (creates tables + seeds `admin`/`admin123`), log in, change the admin password immediately, remove `SETUP_TOKEN` from `.env`, `pm2 restart cricdoc`.
 
-Data lives in your own PostgreSQL, so all devices share live scores exactly as on Vercel, with no third-party service or usage limits. Backups: daily `pg_dump` cron (7-day retention; restore by piping the dump into `psql`) plus in-app JSON export (Admin → Data). Updates: `git pull && npm install --omit=dev && pm2 restart cricdoc`. `CRICKET_DB=memory` runs a database-free demo whose data is lost on restart. Troubleshooting covers PM2/Apache logs (`/var/log/apache2/error.log`), proxy-module 502/503s, `configtest` errors, missing `DATABASE_URL`, database connection failures, and port conflicts.
+Data lives in your own PostgreSQL, so all devices share live scores exactly as on Vercel, with no third-party service or usage limits. Backups: daily `pg_dump` cron (7-day retention; restore by piping the dump into `psql`) plus in-app JSON export (Admin → Data). Updates: `git pull && npm install && npm run build && pm2 restart cricdoc` (the build step is required — `npm start` serves the compiled `.next/` output). `CRICKET_DB=memory` runs a database-free demo whose data is lost on restart. Troubleshooting covers PM2/Apache logs (`/var/log/apache2/error.log`), proxy-module 502/503s, `configtest` errors, missing `DATABASE_URL`, database connection failures, and port conflicts.
 
 ### Appendix B — Man of the Match Formula (Quick Reference)
 
@@ -624,39 +624,35 @@ Fielding: +10 per catch/stumping/run-out. Winning team: +10 each. Ties: winning 
 ### Appendix C — File Structure
 
 ```
-index.html                  Hash-routed SPA shell
-css/styles.css              Mobile-first styles + print scorecard styles
-js/scoring.js               Pure scoring engine (Node-testable)
-js/points.js                Points table + NRR (pure)
-js/settings.js              Settings inheritance Global -> Tournament -> Match
-js/stats.js                 MoM impact points + tournament stats (pure)
-js/storage.js               Schema, seed/migration, export/import, undo/redo, bulk add, pure scoreOps
-js/auth.js                  Local-mode login/logout, session, user management
-js/permissions.js           Central can(action, resource) + matrix (shared with API)
-js/scrollkeeper.js          Scroll preservation across re-renders
-js/pdf.js                   Hand-written PDF scorecard generator (pure)
-js/config.js                Backend config (API base, probe timeout, poll interval)
-js/backend.js               Local/cloud backend: mode detect, cache + polling, version-checked writes
-js/app.js                   Router, views, scoring UI, toasts/modals
-api/[action].js             Single-segment routes (health/setup/state/changes/settings/export/import/reset/activity/users)
-api/auth/[action].js        Auth routes (login/me/change-password)
-api/tournaments/[id].js     PUT/DELETE tournament (+ assignments.js, assignments/[userId].js)
-api/matches/[id].js         PUT/DELETE match (+ [id]/reset-score.js)
-api/scores/[matchId].js     GET/PUT score
-api/users/[id].js           PUT/DELETE user
-api/_lib/dispatch.js        Shared routing for grouped entries (FR-API-15)
-api/_lib/db.js              PostgreSQL data layer: pg driver (VPS) + Neon driver + in-memory double (JSONB, versions, tombstones, watermark hardening)
-api/_lib/auth.js            bcrypt/JWT auth with epoch invalidation
-api/_lib/handlers.js        Endpoint logic with server-side permission re-checks
-api/_lib/http.js            HTTP adapter (auth, body parsing, setup guard)
-tests/*.test.js             252 Node tests (9 suites)
-package.json                Server dependencies (pg, Neon driver, bcryptjs, jsonwebtoken) + npm start/test
-server.js                   Self-hosting Node server: static + /api via dispatch (FR-API-16)
+app/layout.js               Next.js root layout (metadata)
+app/page.js                 Placeholder root route ('/' rewrite serves the SPA)
+app/api/[...path]/route.js  Next.js API entry: adapts requests to lib/dispatch.js (FR-API-15)
+next.config.mjs             Next.js config ('/' → /index.html rewrite, serverExternalPackages)
+lib/dispatch.js             Shared API routing (FR-API-15)
+lib/db.js                   PostgreSQL data layer: pg driver (VPS) + Neon driver + in-memory double (JSONB, versions, tombstones, watermark hardening)
+lib/auth.js                 bcrypt/JWT auth with epoch invalidation
+lib/handlers.js             Endpoint logic with server-side permission re-checks
+lib/http.js                 HTTP adapter (auth, body parsing, setup guard)
+public/index.html           Hash-routed SPA shell
+public/css/styles.css       Mobile-first styles + print scorecard styles
+public/js/scoring.js        Pure scoring engine (Node-testable)
+public/js/points.js         Points table + NRR (pure)
+public/js/settings.js       Settings inheritance Global -> Tournament -> Match
+public/js/stats.js          MoM impact points + tournament stats (pure)
+public/js/storage.js        Schema, seed/migration, export/import, undo/redo, bulk add, pure scoreOps
+public/js/auth.js           Local-mode login/logout, session, user management
+public/js/permissions.js    Central can(action, resource) + matrix (shared with API)
+public/js/scrollkeeper.js   Scroll preservation across re-renders
+public/js/pdf.js            Hand-written PDF scorecard generator (pure)
+public/js/config.js         Backend config (API base, probe timeout, poll interval)
+public/js/backend.js        Local/cloud backend: mode detect, cache + polling, version-checked writes
+public/js/app.js            Router, views, scoring UI, toasts/modals
+tests/*.test.js             255 Node tests (9 suites)
+package.json                Next.js + dependencies (next, react, pg, Neon driver, bcryptjs, jsonwebtoken); scripts dev/build/start/test
 .env.example                Environment template (placeholders only)
-DEPLOYMENT.md               VPS deployment guide (PostgreSQL + Apache + PM2 + HTTPS)
-vercel.json                 Vercel function config + no-store API headers
+DEPLOYMENT.md               VPS deployment guide (Next.js build + PostgreSQL + Apache + PM2 + HTTPS)
 docs/SRS.md                 This document
 README.md                   Run/deploy guide, schema, matrix, limitations
 ```
 
-*End of SRS v2.0.6.*
+*End of SRS v2.0.7.*

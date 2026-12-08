@@ -12,7 +12,7 @@
  */
 'use strict';
 
-const Db = require('../api/_lib/db.js');
+const Db = require('../lib/db.js');
 
 let passed = 0, failed = 0;
 const tests = [];

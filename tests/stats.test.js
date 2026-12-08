@@ -6,9 +6,9 @@
  */
 'use strict';
 
-const Settings = require('../js/settings.js');
-const Scoring = require('../js/scoring.js');
-const Stats = require('../js/stats.js');
+const Settings = require('../public/js/settings.js');
+const Scoring = require('../public/js/scoring.js');
+const Stats = require('../public/js/stats.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
