@@ -1,10 +1,10 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.1.1 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.1.1)
+**Version:** v9.2.0 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.2.0)
 
 ![CricMan logo](public/logo.svg)
 
-CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
+CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green — see Themes below). Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -117,6 +117,26 @@ of the same browser), and completed scorecards. Standalone matches (one-off
 matches arranged without a tournament) are public too and appear on the
 home page labelled "Standalone". Write actions are hidden for
 visitors; a **Login** button is in the header.
+
+## Themes
+
+The header has a theme picker with three themes:
+
+- **Navy** (default) — the classic light UI: navy `#0B132B`, slate
+  `#3A506B`, cream `#F0EFE0`.
+- **Dark** — a dark mode built on the same navy palette: deep-navy
+  surfaces, cream text, lightened slate accents.
+- **Green** — greens `#2A7C13`, `#467235`, and sage `#A1BC98` on a
+  pale sage-tinted background.
+
+Pick one and the whole app (including the logo) switches instantly.
+Your choice is remembered in this browser (`cricman_theme` in
+localStorage) and applied before the page paints, so there is no
+flash of the wrong theme on reload. With nothing stored the app
+opens in Navy — it deliberately does not follow the operating
+system's dark/light setting. The theme is per browser/device and
+works the same for public visitors and logged-in users. Printed
+scorecards and PDF downloads always use the light Navy styling.
 
 ## What each role can do
 
@@ -406,7 +426,9 @@ lib/auth.js                 bcrypt passwords (legacy FNV upgrade), JWT sessions 
 lib/handlers.js             All endpoint logic; re-checks permissions via public/js/permissions.js
 lib/http.js                 Thin HTTP adapter (auth, body, not-setup guard)
 public/index.html           Hash-routed SPA shell (loads CSS/JS relatively)
-public/css/styles.css       Mobile-first styles + print scorecard styles
+public/css/styles.css       Mobile-first styles + print scorecard styles; three themes (Navy/Dark/Green) via CSS custom properties
+public/logo.svg             CricMan logo (Navy theme); logo-dark.svg / logo-green.svg are the Dark/Green variants
+public/js/theme.js          Theme switcher: Navy/Dark/Green picker, persistence, logo swap (pure helpers, Node-testable)
 public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)
 public/js/points.js         Points table + NRR (pure, Node-testable)
 public/js/settings.js       Settings inheritance Global → Tournament → Match
@@ -422,7 +444,7 @@ public/js/app.js            Router, all views, scoring UI, toasts/modals
 tests/*.test.js             Node test suites (see Tests below); tests/nextapi.test.js runs the built Next.js server
 package.json                Next.js + dependencies (next, react, mysql2, bcryptjs, jsonwebtoken); scripts: dev/build/start/test
 .env.example                DATABASE_URL / JWT_SECRET / SETUP_TOKEN / PORT template (VPS)
-docs/SRS.md                 Software Requirements Specification (v2.0.7, incl. Next.js architecture + VPS deployment)
+docs/SRS.md                 Software Requirements Specification (v2.2.0, incl. Next.js architecture + VPS deployment)
 README.md                   This file
 ```
 
@@ -449,8 +471,8 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all nine suites (257 tests): scoring (20), storage (36), stats (7),
-scroll (5), pdf (7), the server API (147, including route-dispatch
+runs all ten suites (267 tests): scoring (20), storage (36), stats (7),
+scroll (5), pdf (7), theme (10 — theme resolution and logo mapping), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests
 (15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON

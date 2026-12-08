@@ -7,9 +7,9 @@
 | Project | CricMan — cricket tournament & live scoring Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
 | Author / Owner | Md Sayem Sobhan Milad |
 | Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (standalone self-hosted project) |
-| Document version | 2.1.1 |
+| Document version | 2.2.0 |
 | Date | 8 December 2026 |
-| Application version | v9.1.1 (light UI restored to the pre-v9.1.0 layout with the CricMan palette — navy #0B132B, slate #3A506B, cream #F0EFE0 — logo recolored to match, no dark theme; v9.1.0 CricMan rebrand: logo SVG mark with PNG/favicon derivatives, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
+| Application version | v9.2.0 (three switchable themes — Navy default, Dark, Green — with a header theme picker, per-browser persistence and theme-matched logos; see FR-UI-01…04. Earlier: v9.1.1 light UI restored to the pre-v9.1.0 layout with the CricMan palette — navy #0B132B, slate #3A506B, cream #F0EFE0 — logo recolored to match; v9.1.0 CricMan rebrand: logo SVG mark with PNG/favicon derivatives, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
 | Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, MySQL data layer). Build: `npm run build`; run: `npm start` |
 | Data storage | Server mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on the server (MySQL 8 reachable by `DATABASE_URL`); Local mode: browser `localStorage` (session in `sessionStorage`) |
 | Deployment | Self-hosted VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix D) |
@@ -86,13 +86,13 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 1. Project repository: https://github.com/MdSayemSobhanMilad/Cricdoc
 2. `README.md` in the repository (run instructions, schema, permission matrix).
 3. Source modules: frontend `public/js/scoring.js`, `public/js/points.js`, `public/js/settings.js`, `public/js/stats.js`, `public/js/storage.js`, `public/js/auth.js`, `public/js/permissions.js`, `public/js/scrollkeeper.js`, `public/js/pdf.js`, `public/js/config.js`, `public/js/backend.js`, `public/js/app.js` with `public/index.html` + `public/css/styles.css`; server API: one Next.js catch-all route handler (`app/api/[...path]/route.js`) adapting requests to the shared dispatcher `lib/dispatch.js`, plus `lib/db.js`, `lib/auth.js`, `lib/handlers.js`, `lib/http.js`; Next.js shell `app/layout.js`, `app/page.js`, `next.config.mjs`.
-4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js`, `tests/mysqldb.test.js`, `tests/nextapi.test.js` (257 automated tests).
+4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js`, `tests/mysqldb.test.js`, `tests/nextapi.test.js`, `tests/theme.test.js` (267 automated tests).
 5. Next.js 15 documentation (App Router route handlers, `next build`/`next start`) and MySQL 8 / `mysql2` driver documentation.
 
 ### 1.5 Document Conventions
 
 - Functional requirements are numbered `FR-<AREA>-<NN>`; non-functional requirements `NFR-<AREA>-<NN>`.
-- "Shall" denotes a mandatory requirement. All requirements in Section 3 are implemented in application v8 unless explicitly marked as a limitation in Section 10. Requirements in Sections 3.1–3.19 apply to both modes unless stated; Section 3.20 (FR-API) applies to server mode.
+- "Shall" denotes a mandatory requirement. All requirements in Section 3 are implemented in application v8 unless explicitly marked as a limitation in Section 10. Requirements in Sections 3.1–3.19 and 3.21 apply to both modes unless stated; Section 3.20 (FR-API) applies to server mode.
 - Priority is uniform (all requirements are core to the delivered product); ordering within a subsection is logical, not priority-based.
 
 ---
@@ -374,6 +374,15 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 
 ---
 
+### 3.21 Themes & Appearance (FR-UI)
+
+- **FR-UI-01 (three themes)** — The app shall offer three visual themes: **Navy** (default; the light UI in navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0`), **Dark** (a dark mode built on the navy palette: deep-navy surfaces, cream text, lightened slate accents), and **Green** (greens `#2A7C13`, `#467235`, sage `#A1BC98` on a pale sage-tinted background). Every view and component (header, cards, tables, badges, scoring pad, modals, toasts, forms) shall render correctly in all three themes with no layout or behavior change between them. Theme colors shall be implemented as CSS custom properties (design tokens) keyed off a `data-theme` attribute on the root element; component styles shall reference tokens only.
+- **FR-UI-02 (theme picker)** — A theme picker shall be present in the header on every view, offering the three themes as labelled buttons with color swatches, each at least 44 px tall, exposing the active theme via `aria-pressed`. Selecting a theme shall apply it immediately without a page reload, for public visitors and logged-in users alike, in both local and server modes.
+- **FR-UI-03 (persistence, no flash, default)** — The selected theme shall persist per browser in `localStorage` (`cricman_theme`) and shall be applied before first paint on reload (inline bootstrap in the HTML head), so no flash of another theme occurs. With no stored value — or an unrecognized one — the app shall open in Navy; the operating system's light/dark preference shall not override this default. Theme resolution (`resolveTheme`) shall be a pure, unit-tested helper.
+- **FR-UI-04 (theme-matched branding & print)** — The CricMan logo shall have a variant per theme (Navy `logo.svg`, Dark `logo-dark.svg`, Green `logo-green.svg`) and every logo instance (header, home/login heroes, footer) shall swap to the active theme's variant; the browser favicon remains the Navy mark. Printed scorecards and PDF downloads shall always use the light Navy styling regardless of the active theme.
+
+---
+
 ## 4. External Interface Requirements
 
 ### 4.1 User Interface (Routes)
@@ -475,6 +484,7 @@ The data-access layer (`lib/db.js`) exposes one interface over a single tagged-t
 - **NFR-USE-02** — The scoring view shall never scroll away from the pad during scoring (FR-SCO-13).
 - **NFR-USE-03** — Every destructive action shall be confirmable and its outcome toasted; every empty list shall show a helpful empty state.
 - **NFR-USE-04** — Settings shall display their inheritance source so users can tell global values from overrides.
+- **NFR-USE-05** — Theme switching (FR-UI) shall be instant and flash-free, shall keep all interactive targets at least 44 px, and every theme shall meet WCAG AA contrast (≥ 4.5:1) for body text, header text, and primary-button text.
 
 ### 6.3 Reliability
 
@@ -542,7 +552,7 @@ Hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewer > Public*
 
 ## 9. Verification & Validation
 
-Automated Node test suites (run: `npm run build` once, then `npm test`, or `node tests/<suite>.test.js` individually), 257 tests total, all passing at v9.0.0:
+Automated Node test suites (run: `npm run build` once, then `npm test`, or `node tests/<suite>.test.js` individually), 267 tests total, all passing at v9.2.0:
 
 | Suite | Tests | Coverage |
 |---|---|---|
@@ -555,6 +565,7 @@ Automated Node test suites (run: `npm run build` once, then `npm test`, or `node
 | `tests/backend-race.test.js` | 8 | Server session race (FR-API-03 guard): stale public state/changes/401 resolving after login leave the session intact (token, currentUser, private data); genuine expiry with the current token still fires authLost; superseded-token 401 ignored; login resolving after logout discarded. Deterministic deferred-fetch harness over the real `js/backend.js` |
 | `tests/nextapi.test.js` | 12 | Next.js production server (FR-API-15/16): spawns `next start` (PORT env, memory demo mode) — SPA served at `/` via the rewrite, `/js/backend.js` asset, health before setup, setup token guard (403) + seeding, admin login, authenticated state, tournament + match + score round-trip, stale-score 409, `/api/changes` watermark 200, `.env` not served (404), unknown API path 404 JSON |
 | `tests/mysqldb.test.js` | 15 | MySQL data layer (FR-API-17): mysqlSql shim `?`-placeholder order/rows+header passthrough, createMysqlDb over a fake pool (MySQL DDL shape — JSON columns, TINYINT(1), VARCHAR(30) timestamps, inline indexes; information_schema init check; TINYINT→boolean mapping; JSON string/object handling; ON DUPLICATE KEY UPDATE upserts; affectedRows version-conflict paths for putScore/deleteScore; reserved `key`/`value` meta columns; pool exposure) |
+| `tests/theme.test.js` | 10 | Theme switcher (FR-UI-01…04): theme list/order, storage key, `resolveTheme` keeps navy/dark/green and defaults unknown/missing values to navy, per-theme logo mapping with navy fallback |
 
 Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — server detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v9.0.0, a real-MySQL integration check ran the built Next.js server (`next start`) against a live MySQL-compatible server (MariaDB 10.11 test engine; SQL targets MySQL 8 semantics — no `RETURNING`) through the `mysql2` driver (FR-API-17): health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, score + tournament persistence across a server restart, and schema shape (9 tables, seeded admin row with `active=1`, JSON document columns) — 17/17 checks. Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
 
@@ -605,7 +616,9 @@ lib/auth.js                 bcrypt/JWT auth with epoch invalidation
 lib/handlers.js             Endpoint logic with server-side permission re-checks
 lib/http.js                 HTTP adapter (auth, body parsing, setup guard)
 public/index.html           Hash-routed SPA shell
-public/css/styles.css       Mobile-first styles + print scorecard styles
+public/css/styles.css       Mobile-first styles + print scorecard styles; Navy/Dark/Green theme tokens (FR-UI)
+public/logo.svg             CricMan logo (Navy); logo-dark.svg / logo-green.svg variants (FR-UI-04)
+public/js/theme.js          Theme switcher: picker wiring, persistence, logo swap (pure helpers)
 public/js/scoring.js        Pure scoring engine (Node-testable)
 public/js/points.js         Points table + NRR (pure)
 public/js/settings.js       Settings inheritance Global -> Tournament -> Match
@@ -618,7 +631,7 @@ public/js/pdf.js            Hand-written PDF scorecard generator (pure)
 public/js/config.js         Backend config (API base, probe timeout, poll interval)
 public/js/backend.js        Local/server backend: mode detect, cache + polling, version-checked writes
 public/js/app.js            Router, views, scoring UI, toasts/modals
-tests/*.test.js             257 Node tests (9 suites)
+tests/*.test.js             267 Node tests (10 suites)
 package.json                Next.js + dependencies (next, react, mysql2, bcryptjs, jsonwebtoken); scripts dev/build/start/test
 .env.example                Environment template (placeholders only)
 DEPLOYMENT.md               VPS deployment guide (Next.js build + MySQL + Apache + PM2 + HTTPS)

@@ -429,6 +429,8 @@
     return { path: path, segments: segments, query: query };
   }
   function navigate(hash) { location.hash = hash; }
+  // Logo file for the active theme (js/theme.js); falls back to navy.
+  function themeLogoSrc() { return (window.CricTheme && CricTheme.logoSrc(CricTheme.currentTheme())) || 'logo.svg'; }
 
   function renderNav() {
     var u = user();
@@ -600,7 +602,7 @@
       .sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); }).slice(0, 6);
     var ongoing = tournaments.filter(function (t) { return t.status === 'ongoing' || t.status === 'draft'; });
 
-    var html = '<div class="brand-hero"><img class="logo-img logo-img-hero" src="logo.svg" alt="CricMan logo" width="72" height="72">' +
+    var html = '<div class="brand-hero"><img class="logo-img logo-img-hero" src="' + themeLogoSrc() + '" alt="CricMan logo" width="72" height="72">' +
       '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
       '<p class="muted">Watch live matches, browse fixtures and points tables — no account needed. ' +
       (u ? 'You are logged in as <strong>' + esc(u.displayName) + '</strong>.' : 'Log in to create tournaments and score matches.') + '</p>' +
@@ -2482,7 +2484,7 @@
   /* ---------- Auth / dashboard ---------- */
   function viewLogin(app) {
     if (user()) { navigate('#/dashboard'); return; }
-    app.innerHTML = '<div class="brand-hero brand-hero-center"><img class="logo-img logo-img-hero" src="logo.svg" alt="CricMan logo" width="72" height="72">' +
+    app.innerHTML = '<div class="brand-hero brand-hero-center"><img class="logo-img logo-img-hero" src="' + themeLogoSrc() + '" alt="CricMan logo" width="72" height="72">' +
       '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
       '<div class="card login-card"><h2 class="login-title">Login</h2><form id="login-form">' +
       '<label for="li-user">Username</label><input type="text" id="li-user" autocomplete="username" required>' +

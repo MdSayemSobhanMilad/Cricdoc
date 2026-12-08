@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CricMan logo">
+  <defs>
+    <linearGradient id="cm-dark-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A9C6E4"/>
+      <stop offset="100%" stop-color="#7FA3C7"/>
+    </linearGradient>
+  </defs>
+  <!-- CricMan mark, Dark theme variant: light-slate "C" cricket ball
+       with cream seam stitching and a cream bat, for deep-navy
+       surfaces. Palette: navy #0B132B, slate #3A506B lightened to
+       #7FA3C7/#A9C6E4, cream #F0EFE0. -->
+  <path d="M 365 126 A 170 170 0 1 0 365 386" fill="none" stroke="#F0EFE0" stroke-width="110" stroke-linecap="butt"/>
+  <path d="M 365 126 A 170 170 0 1 0 365 386" fill="none" stroke="url(#cm-dark-slate)" stroke-width="94" stroke-linecap="butt"/>
+  <path d="M 376 110 A 196 196 0 1 0 376 402" fill="none" stroke="#F0EFE0" stroke-width="7" stroke-dasharray="15 11" stroke-linecap="round" opacity="0.95"/>
+  <path d="M 354 142 A 144 144 0 1 0 354 370" fill="none" stroke="#F0EFE0" stroke-width="7" stroke-dasharray="15 11" stroke-linecap="round" opacity="0.95"/>
+  <g transform="rotate(-38 262 268)">
+    <rect x="220" y="138" width="84" height="196" rx="20" fill="#F0EFE0" stroke="#0B132B" stroke-width="7"/>
+    <rect x="247" y="330" width="30" height="86" rx="12" fill="#7FA3C7" stroke="#0B132B" stroke-width="7"/>
+    <rect x="240" y="408" width="44" height="16" rx="8" fill="#7FA3C7" stroke="#0B132B" stroke-width="7"/>
+  </g>
+</svg>
