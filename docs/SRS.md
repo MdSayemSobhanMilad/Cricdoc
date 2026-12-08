@@ -7,9 +7,9 @@
 | Project | CricMan — cricket tournament & live scoring Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
 | Author / Owner | Md Sayem Sobhan Milad |
 | Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (standalone self-hosted project) |
-| Document version | 2.1.0 |
+| Document version | 2.1.1 |
 | Date | 8 December 2026 |
-| Application version | v9.1.0 (CricMan rebrand: new logo — SVG mark with PNG/favicon derivatives — modernized UI design system in public/css/styles.css, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
+| Application version | v9.1.1 (light UI restored to the pre-v9.1.0 layout with the CricMan palette — navy #0B132B, slate #3A506B, cream #F0EFE0 — logo recolored to match, no dark theme; v9.1.0 CricMan rebrand: logo SVG mark with PNG/favicon derivatives, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
 | Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, MySQL data layer). Build: `npm run build`; run: `npm start` |
 | Data storage | Server mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on the server (MySQL 8 reachable by `DATABASE_URL`); Local mode: browser `localStorage` (session in `sessionStorage`) |
 | Deployment | Self-hosted VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix D) |
