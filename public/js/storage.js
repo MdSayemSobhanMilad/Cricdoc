@@ -277,7 +277,7 @@
 
   /* ---------------- Pure score operations ----------------
    * Storage-independent transforms over (score, redoStack, matchStatus).
-   * The local functions below apply them to localStorage; the cloud
+   * The local functions below apply them to localStorage; the server
    * backend (js/backend.js) applies them to its server cache and PUTs
    * the result, recomputing against fresh state after a 409. Inputs are
    * never mutated. On success they return newScore (null = delete the
@@ -450,7 +450,7 @@
   }
   // data: {teamAName, teamBName, venue, date, overs, playersPerTeam, ballType}
   // Blank overs/playersPerTeam = no match override (global defaults apply).
-  // buildStandaloneMatch is the pure record builder (cloud backend PUTs
+  // buildStandaloneMatch is the pure record builder (server backend PUTs
   // the result); createStandaloneMatch persists it locally.
   function buildStandaloneMatch(user, data) {
     data = data || {};

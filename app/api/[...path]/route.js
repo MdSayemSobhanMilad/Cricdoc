@@ -5,7 +5,7 @@
  * (lib/http.js) expect, so every handler, permission check and
  * version-checked score write behaves exactly as before.
  *
- * Routing mirrors the old server.js / Vercel grouped files:
+ * Routing by path shape:
  *   /api/<action>                              singleAction
  *   /api/auth/<action>                         authAction
  *   /api/tournaments/:id                       tournament

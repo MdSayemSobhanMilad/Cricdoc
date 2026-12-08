@@ -127,11 +127,11 @@ function scoreData(matchId, balls) {
       ok(/pollMs/.test(r.text), 'backend.js content');
     });
 
-    test('GET /api/health before setup: ok, cloud mode, setup false', async () => {
+    test('GET /api/health before setup: ok, server mode, setup false', async () => {
       const r = await request(port, 'GET', '/api/health');
       eq(r.status, 200);
       eq(r.json.ok, true);
-      eq(r.json.mode, 'cloud');
+      eq(r.json.mode, 'server');
       eq(r.json.setup, false);
     });
 

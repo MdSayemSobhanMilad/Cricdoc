@@ -1,5 +1,5 @@
 /*
- * tests/api.test.js — Cloud API handlers against the in-memory DB.
+ * tests/api.test.js — Server API handlers against the in-memory DB.
  * Run: node tests/api.test.js
  */
 'use strict';
@@ -304,7 +304,7 @@ function scoreData(matchId, balls) {
       .every(function (a) { return !!dispatch._single[a]; }));
   check('auth entry knows login/me/change-password',
     ['login', 'me', 'change-password'].every(function (a) { return !!dispatch._auth[a]; }));
-  check('fixedParams reads Vercel query params (nested)',
+  check('fixedParams reads pre-parsed query params (nested)',
     JSON.stringify(dispatch._fixedParams(dispatch._fixed.tournamentAssignmentUser,
       { query: { id: 't_9', userId: 'u_9' }, url: '/api/tournaments/t_9/assignments/u_9' })) === '{"id":"t_9","userId":"u_9"}');
   check('fixedParams falls back to URL and decodes ids',
@@ -312,7 +312,7 @@ function scoreData(matchId, balls) {
       { url: '/api/tournaments/t%20x/assignments' })) === '{"id":"t x"}');
   check('fixedParams rejects wrong shape',
     dispatch._fixedParams(dispatch._fixed.score, { url: '/api/tournaments/t_1' }) === null);
-  check('actionOf prefers Vercel query.action',
+  check('actionOf prefers pre-parsed query.action',
     dispatch._actionOf({ query: { action: 'login' }, url: '/api/auth/login' }, 1, 'auth') === 'login');
   check('actionOf falls back to URL segment',
     dispatch._actionOf({ url: '/api/auth/change-password' }, 1, 'auth') === 'change-password');
@@ -322,7 +322,7 @@ function scoreData(matchId, balls) {
       setHeader: function (k, v) { this.headers[k] = v; },
       end: function (b) { this.body = b || ''; } };
   }
-  /* Simulate Vercel: req.query carries dynamic params merged with the
+  /* Simulate a pre-parsing caller: req.query carries dynamic params merged with the
    * query string; req.url carries the encoded path + query string. */
   function vq(url, params) {
     var q = {};
@@ -342,7 +342,7 @@ function scoreData(matchId, balls) {
   }
 
   r = await entryCall(entrySingle, 'GET', '/api/health', { action: 'health' });
-  check('entry [action] GET /api/health -> 200', r.status === 200 && r.json.ok === true && r.json.mode === 'cloud');
+  check('entry [action] GET /api/health -> 200', r.status === 200 && r.json.ok === true && r.json.mode === 'server');
   r = await entryCall(entrySingle, 'GET', '/api/definitely-not-a-route', { action: 'definitely-not-a-route' });
   check('entry unknown action -> 404 JSON', r.status === 404 && r.json.error === 'not-found');
   r = await entryCall(entryAuth, 'POST', '/api/auth/nope', { action: 'nope' }, { body: {} });
@@ -382,7 +382,7 @@ function scoreData(matchId, balls) {
   check('entry PUT tournament -> 200', r.status === 200 && r.json.tournament.id === 't_disp');
   r = await entryCall(entryTournament, 'PUT', '/api/tournaments/t%20disp2', { id: 't disp2' },
     { headers: dAuth, body: { data: tournamentData('t disp2', 'Encoded Cup') } });
-  check('entry Vercel-decoded id reaches handler', r.status === 200 && r.json.tournament.id === 't disp2');
+  check('entry URL-decoded id reaches handler', r.status === 200 && r.json.tournament.id === 't disp2');
   r = await entryCall(entryTournament, 'PUT', '/api/tournaments/t%20disp3', null,
     { headers: dAuth, body: { data: tournamentData('t disp3', 'URL Fallback Cup') }, noQuery: true });
   check('entry URL-fallback decodes encoded id', r.status === 200 && r.json.tournament.id === 't disp3');

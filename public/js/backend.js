@@ -1,25 +1,25 @@
 /*
- * backend.js — Data backend abstraction: local vs cloud.
+ * backend.js — Data backend abstraction: local vs server.
  *
  * The app renders synchronously from an in-memory dataset. In LOCAL
  * mode that dataset is localStorage (js/storage.js + js/auth.js,
  * unchanged behavior — file:// and offline use keep working). In
- * CLOUD mode (served over http(s) with a reachable /api/health) the
+ * SERVER mode (served over http(s) with a reachable /api/health) the
  * dataset is a cache bootstrapped from GET /api/state and kept fresh
  * by polling GET /api/changes every 5s, so every browser/device
  * sees the same live data.
  *
  * Facades: Backend.storage / Backend.auth expose the same names app.js
- * already uses. Reads stay synchronous (cache clones in cloud mode).
+ * already uses. Reads stay synchronous (cache clones in server mode).
  * Mutations return promises: local mode wraps the synchronous storage
- * calls; cloud mode awaits the server, then updates the cache from
+ * calls; server mode awaits the server, then updates the cache from
  * the server response. Conflicts (409) trigger a refresh and a
  * {conflict:true} result the UI turns into "updated by someone else —
  * refreshed; please redo your change".
  *
  * Score writes are semantic ops (scoreBall/scoreSwap/scoreUndo/
  * scoreRedo/endInnings/startMatch/startInnings2/finishMatch). In
- * cloud mode each op recomputes against the freshest score state and
+ * server mode each op recomputes against the freshest score state and
  * PUTs with expectedVersion; on a 409 it refetches, recomputes the
  * intended action (ball append/undo/redo/swap are recomputable from
  * the event log), and retries once. A ball whose striker/bowler
@@ -40,7 +40,7 @@
   function nowISO() { return new Date().toISOString(); }
   function resolved(v) { return Promise.resolve(v); }
 
-  var mode = 'local'; // 'local' | 'cloud' | 'cloud-unsetup'
+  var mode = 'local'; // 'local' | 'server' | 'server-unsetup'
   var online = true;
   var token = null;
   var tokenUserId = null;
@@ -67,11 +67,11 @@
     'user.resetPassword': 1, 'user.delete': 1, 'tournament.assign': 1,
     'tournament.unassign': 1, 'data.export': 1, 'data.import': 1, 'seed': 1 };
 
-  function isCloud() { return mode === 'cloud'; }
-  function isUnsetup() { return mode === 'cloud-unsetup'; }
+  function isServer() { return mode === 'server'; }
+  function isUnsetup() { return mode === 'server-unsetup'; }
   function modeLabel() {
-    if (mode === 'cloud') return online ? '☁ Cloud (Vercel)' : '☁ Cloud — reconnecting…';
-    if (mode === 'cloud-unsetup') return '☁ Cloud — setup needed';
+    if (mode === 'server') return online ? 'Server — shared live data' : 'Server — reconnecting…';
+    if (mode === 'server-unsetup') return 'Server — setup needed';
     return 'Local (this device)';
   }
   function setOnline(v) {
@@ -112,8 +112,8 @@
     if (!token) return;
     token = null; tokenUserId = null; authGen++;
     try {
-      sessionStorage.removeItem('cricket_cloud_token');
-      sessionStorage.removeItem('cricket_cloud_user');
+      sessionStorage.removeItem('cricket_server_token');
+      sessionStorage.removeItem('cricket_server_user');
     } catch (e) {}
     fetchState().then(function () { if (onAuthLost) onAuthLost(); });
   }
@@ -233,8 +233,8 @@
         if (res.sentToken && !res.json.authenticated) {
           token = null; tokenUserId = null; authGen++;
           try {
-            sessionStorage.removeItem('cricket_cloud_token');
-            sessionStorage.removeItem('cricket_cloud_user');
+            sessionStorage.removeItem('cricket_server_token');
+            sessionStorage.removeItem('cricket_server_user');
           } catch (e) {}
         }
       }
@@ -250,7 +250,7 @@
   }
 
   function pollOnce() {
-    if (mode !== 'cloud' || pollInFlight) return;
+    if (mode !== 'server' || pollInFlight) return;
     pollInFlight = true;
     var path = '/changes?since=' + encodeURIComponent(watermark || '1970-01-01T00:00:00.000Z') +
       '&epoch=' + encodeURIComponent(epoch);
@@ -279,7 +279,7 @@
         if (res.sentToken && !res.json.authenticated) { handleAuthLost(); return; }
         if (applied.changed) notify({ scoresChanged: applied.scoresChanged });
       } else if (res.status === 503) {
-        mode = 'cloud-unsetup';
+        mode = 'server-unsetup';
         if (onModeChange) onModeChange();
         notify({ full: true });
       }
@@ -317,19 +317,19 @@
       return resolved(mode);
     }
     return probe().then(function (health) {
-      if (!health || health.mode !== 'cloud') {
+      if (!health || health.mode !== 'server') {
         mode = 'local';
         Storage.seedIfNeeded();
         return mode;
       }
-      if (!health.setup) { mode = 'cloud-unsetup'; return mode; }
-      mode = 'cloud';
+      if (!health.setup) { mode = 'server-unsetup'; return mode; }
+      mode = 'server';
       try {
-        token = sessionStorage.getItem('cricket_cloud_token') || null;
-        tokenUserId = sessionStorage.getItem('cricket_cloud_user') || null;
+        token = sessionStorage.getItem('cricket_server_token') || null;
+        tokenUserId = sessionStorage.getItem('cricket_server_user') || null;
       } catch (e) { token = null; tokenUserId = null; }
       return fetchState().then(function (res) {
-        if (res.status === 503) { mode = 'cloud-unsetup'; return mode; }
+        if (res.status === 503) { mode = 'server-unsetup'; return mode; }
         if (res.status !== 200) {
           mode = 'local';
           Storage.seedIfNeeded();
@@ -377,19 +377,19 @@
       players: ctx.players, assignments: [], startDate: '', endDate: '' };
   }
   function hasScore(id) {
-    if (!isCloud()) return !!Storage.loadScore(id);
+    if (!isServer()) return !!Storage.loadScore(id);
     var meta = cache.scoreMeta[id];
     if (meta && meta.version > 0) return true;
     var s = cache.scores[id];
     return !!(s && s.data);
   }
   function scoreLoaded(id) {
-    if (!isCloud()) return true;
+    if (!isServer()) return true;
     var s = cache.scores[id];
     return !!(s && s.loaded) || !hasScore(id);
   }
   function ensureScore(id) {
-    if (!isCloud()) return resolved(null);
+    if (!isServer()) return resolved(null);
     if (scoreLoaded(id)) return resolved(cache.scores[id] ? cache.scores[id].data : null);
     return api('/scores/' + encodeURIComponent(id)).then(function (res) {
       if (res.status === 200 && res.json) {
@@ -408,7 +408,7 @@
   }
   function userNameHint(id) {
     if (!id) return null;
-    if (isCloud()) {
+    if (isServer()) {
       if (cache.userNames[id]) return cache.userNames[id];
       var meta = cache.scoreMeta[id];
       return meta && meta.updatedByName ? meta.updatedByName : null;
@@ -556,43 +556,43 @@
     scoreOps: Storage.scoreOps,
 
     /* reads */
-    loadSettings: function () { return isCloud() ? clone(cache.settings) : Storage.loadSettings(); },
+    loadSettings: function () { return isServer() ? clone(cache.settings) : Storage.loadSettings(); },
     loadTournaments: function () {
-      return isCloud() ? Object.keys(cache.tournaments).map(function (id) { return clone(cache.tournaments[id]); }).sort(byCreated)
+      return isServer() ? Object.keys(cache.tournaments).map(function (id) { return clone(cache.tournaments[id]); }).sort(byCreated)
         : Storage.loadTournaments();
     },
     loadMatches: function () {
-      return isCloud() ? Object.keys(cache.matches).map(function (id) { return clone(cache.matches[id]); }).sort(byCreated)
+      return isServer() ? Object.keys(cache.matches).map(function (id) { return clone(cache.matches[id]); }).sort(byCreated)
         : Storage.loadMatches();
     },
-    loadUsers: function () { return isCloud() ? clone(cache.users) : Storage.loadUsers(); },
-    loadActivity: function () { return isCloud() ? clone(cache.activity) : Storage.loadActivity(); },
+    loadUsers: function () { return isServer() ? clone(cache.users) : Storage.loadUsers(); },
+    loadActivity: function () { return isServer() ? clone(cache.activity) : Storage.loadActivity(); },
     getTournament: function (id) {
-      if (!isCloud()) return Storage.getTournament(id);
+      if (!isServer()) return Storage.getTournament(id);
       return cache.tournaments[id] ? clone(cache.tournaments[id]) : null;
     },
     getMatch: function (id) {
-      if (!isCloud()) return Storage.getMatch(id);
+      if (!isServer()) return Storage.getMatch(id);
       return cache.matches[id] ? clone(cache.matches[id]) : null;
     },
     loadScore: function (id) {
-      if (!isCloud()) return Storage.loadScore(id);
+      if (!isServer()) return Storage.loadScore(id);
       var s = cache.scores[id];
       return s && s.data ? clone(s.data) : null;
     },
     loadRedo: function (id) {
-      if (!isCloud()) return Storage.loadRedo(id);
+      if (!isServer()) return Storage.loadRedo(id);
       var s = cache.scores[id];
       return s ? clone(s.redo || []) : [];
     },
     redoCount: function (id) {
-      if (!isCloud()) return Storage.redoCount(id);
+      if (!isServer()) return Storage.redoCount(id);
       var s = cache.scores[id];
       if (s && s.loaded) return (s.redo || []).length;
       var meta = cache.scoreMeta[id];
       return meta ? (meta.redoCount || 0) : 0;
     },
-    resolveMatchContext: function (m) { return isCloud() ? resolveCtx(m) : Storage.resolveMatchContext(m); },
+    resolveMatchContext: function (m) { return isServer() ? resolveCtx(m) : Storage.resolveMatchContext(m); },
     hasScore: hasScore,
     scoreLoaded: scoreLoaded,
     ensureScore: ensureScore,
@@ -600,7 +600,7 @@
 
     /* activity */
     logActivity: function (userId, action, details) {
-      if (!isCloud()) return Storage.logActivity(userId, action, details);
+      if (!isServer()) return Storage.logActivity(userId, action, details);
       if (SERVER_LOGGED[action]) return resolved(null);
       return api('/activity', { method: 'POST', body: { action: action, details: details || '' } })
         .then(function (res) {
@@ -614,15 +614,15 @@
 
     /* entity mutations */
     saveTournament: function (t) {
-      if (!isCloud()) { Storage.saveTournament(t); return resolved({ ok: true, tournament: t }); }
+      if (!isServer()) { Storage.saveTournament(t); return resolved({ ok: true, tournament: t }); }
       return putEntity('tournament', clone(t));
     },
     saveMatch: function (m) {
-      if (!isCloud()) { Storage.saveMatch(m); return resolved({ ok: true, match: m }); }
+      if (!isServer()) { Storage.saveMatch(m); return resolved({ ok: true, match: m }); }
       return putEntity('match', clone(m));
     },
     saveSettings: function (s) {
-      if (!isCloud()) { Storage.saveSettings(s); return resolved({ ok: true }); }
+      if (!isServer()) { Storage.saveSettings(s); return resolved({ ok: true }); }
       return api('/settings', { method: 'PUT', body: { data: s } }).then(function (res) {
         if (res.status === 200) {
           cache.settings = res.json.settings;
@@ -634,7 +634,7 @@
       });
     },
     deleteTournamentAs: function (id, user) {
-      if (!isCloud()) return resolved(Storage.deleteTournamentAs(id, user));
+      if (!isServer()) return resolved(Storage.deleteTournamentAs(id, user));
       return api('/tournaments/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
         if (res.status === 200) {
           delete cache.tournaments[id];
@@ -650,7 +650,7 @@
       });
     },
     deleteMatch: function (id) {
-      if (!isCloud()) { Storage.deleteMatch(id); return resolved({ ok: true }); }
+      if (!isServer()) { Storage.deleteMatch(id); return resolved({ ok: true }); }
       return api('/matches/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
         if (res.status === 200) {
           delete cache.matches[id]; delete cache.scores[id]; delete cache.scoreMeta[id];
@@ -661,7 +661,7 @@
       });
     },
     resetScoreAs: function (id, user) {
-      if (!isCloud()) return resolved(Storage.resetScoreAs(id, user));
+      if (!isServer()) return resolved(Storage.resetScoreAs(id, user));
       return api('/matches/' + encodeURIComponent(id) + '/reset-score', { method: 'POST', body: {} })
         .then(function (res) {
           if (res.status === 200) {
@@ -675,7 +675,7 @@
         });
     },
     setTournamentAssignment: function (tournamentId, actor, targetUserId, role) {
-      if (!isCloud()) return resolved(Storage.setTournamentAssignment(tournamentId, actor, targetUserId, role));
+      if (!isServer()) return resolved(Storage.setTournamentAssignment(tournamentId, actor, targetUserId, role));
       return api('/tournaments/' + encodeURIComponent(tournamentId) + '/assignments',
         { method: 'POST', body: { userId: targetUserId, role: role } }).then(function (res) {
         if (res.status === 200) {
@@ -687,7 +687,7 @@
       });
     },
     removeTournamentAssignment: function (tournamentId, actor, targetUserId) {
-      if (!isCloud()) return resolved(Storage.removeTournamentAssignment(tournamentId, actor, targetUserId));
+      if (!isServer()) return resolved(Storage.removeTournamentAssignment(tournamentId, actor, targetUserId));
       return api('/tournaments/' + encodeURIComponent(tournamentId) + '/assignments/' + encodeURIComponent(targetUserId),
         { method: 'DELETE' }).then(function (res) {
         if (res.status === 200) {
@@ -699,7 +699,7 @@
       });
     },
     createStandaloneMatch: function (user, data) {
-      if (!isCloud()) return resolved({ ok: true, match: Storage.createStandaloneMatch(user, data) });
+      if (!isServer()) return resolved({ ok: true, match: Storage.createStandaloneMatch(user, data) });
       var m = Storage.buildStandaloneMatch(user, data);
       return putEntity('match', m).then(function (res) {
         if (!res.ok) return res;
@@ -709,7 +709,7 @@
       });
     },
     addStandalonePlayer: function (matchId, data, cap) {
-      if (!isCloud()) return resolved(Storage.addStandalonePlayer(matchId, data, cap));
+      if (!isServer()) return resolved(Storage.addStandalonePlayer(matchId, data, cap));
       function attempt(retriesLeft) {
         var m = cache.matches[matchId] ? clone(cache.matches[matchId]) : null;
         if (!m || !Storage.isStandalone(m)) return resolved({ ok: false, reason: 'not-standalone' });
@@ -730,7 +730,7 @@
 
     /* semantic score ops */
     scoreBall: function (matchId, intent, userId) {
-      if (!isCloud()) {
+      if (!isServer()) {
         var stored = { batRuns: intent.batRuns || 0, extraType: intent.extraType || null,
           extraRuns: intent.extraRuns || 0, wicket: intent.wicket || null,
           bowlerId: intent.bowlerId, strikerId: intent.strikerId, nonStrikerId: intent.nonStrikerId };
@@ -746,7 +746,7 @@
       });
     },
     scoreSwap: function (matchId, userId) {
-      if (!isCloud()) return resolved(Storage.appendSwap(matchId, userId));
+      if (!isServer()) return resolved(Storage.appendSwap(matchId, userId));
       return scoreTransform(matchId, function (score, redo, match) {
         if (!score || !score.innings || !score.innings.length) return { ok: false, reason: 'no-score' };
         var t = tLikeFor(match);
@@ -771,7 +771,7 @@
       });
     },
     scoreUndo: function (matchId, user, expectedUpdatedAt) {
-      if (!isCloud()) return resolved(Storage.undoLastBall(matchId, user, expectedUpdatedAt));
+      if (!isServer()) return resolved(Storage.undoLastBall(matchId, user, expectedUpdatedAt));
       return scoreTransform(matchId, function (score, redo, match) {
         if (!match) return { ok: false, reason: 'match-not-found' };
         if (match.status === 'completed' || (score && score.status === 'completed')) {
@@ -795,7 +795,7 @@
       });
     },
     scoreRedo: function (matchId, user, expectedUpdatedAt) {
-      if (!isCloud()) return resolved(Storage.redoLastBall(matchId, user, expectedUpdatedAt));
+      if (!isServer()) return resolved(Storage.redoLastBall(matchId, user, expectedUpdatedAt));
       return scoreTransform(matchId, function (score, redo, match) {
         if (!match) return { ok: false, reason: 'match-not-found' };
         if (match.status === 'completed' || (score && score.status === 'completed')) {
@@ -821,7 +821,7 @@
       });
     },
     endInnings: function (matchId, userId) {
-      if (!isCloud()) {
+      if (!isServer()) {
         var sc = Storage.loadScore(matchId);
         if (!sc) return resolved({ ok: false, reason: 'no-score' });
         sc.innings[sc.currentInnings].endedManually = true;
@@ -838,7 +838,7 @@
       });
     },
     startMatch: function (m, scoreRecord, t) {
-      if (!isCloud()) {
+      if (!isServer()) {
         Storage.clearRedo(m.id);
         Storage.saveScore(scoreRecord, currentUserId());
         m.status = 'live'; Storage.saveMatch(m);
@@ -887,7 +887,7 @@
       });
     },
     startInnings2: function (matchId, buildMeta, userId) {
-      if (!isCloud()) {
+      if (!isServer()) {
         var sc = Storage.loadScore(matchId);
         if (!sc) return resolved({ ok: false, reason: 'no-score' });
         if (sc.innings.length >= 2) return resolved({ ok: false, reason: 'already-started' });
@@ -909,7 +909,7 @@
       });
     },
     finishMatch: function (matchId, compute, userId) {
-      if (!isCloud()) {
+      if (!isServer()) {
         var sc = Storage.loadScore(matchId);
         var m = Storage.getMatch(matchId);
         if (!m || !sc) return resolved({ ok: false, reason: 'no-score' });
@@ -960,39 +960,39 @@
 
     /* data ops */
     exportDataset: function () {
-      if (!isCloud()) return resolved(Storage.exportDataset());
+      if (!isServer()) return resolved(Storage.exportDataset());
       return api('/export').then(function (res) {
         if (res.status === 200) return res.json;
         throw new Error(errText(res, 'Export failed.'));
       });
     },
     exportTournament: function (id) {
-      if (!isCloud()) return resolved(Storage.exportTournament(id));
+      if (!isServer()) return resolved(Storage.exportTournament(id));
       return api('/export?tournamentId=' + encodeURIComponent(id)).then(function (res) {
         if (res.status === 200) return res.json;
         throw new Error(errText(res, 'Export failed.'));
       });
     },
     importDataset: function (data) {
-      if (!isCloud()) return resolved(Storage.importDataset(data));
+      if (!isServer()) return resolved(Storage.importDataset(data));
       return api('/import', { method: 'POST', body: { dataset: data } }).then(function (res) {
         if (res.status !== 200) return { ok: false, error: errText(res, 'Import failed.') };
         token = null; tokenUserId = null; authGen++;
         try {
-          sessionStorage.removeItem('cricket_cloud_token');
-          sessionStorage.removeItem('cricket_cloud_user');
+          sessionStorage.removeItem('cricket_server_token');
+          sessionStorage.removeItem('cricket_server_user');
         } catch (e) {}
         return fetchState().then(function () { return { ok: true }; });
       });
     },
     factoryReset: function () {
-      if (!isCloud()) { Storage.factoryReset(); return resolved({ ok: true }); }
+      if (!isServer()) { Storage.factoryReset(); return resolved({ ok: true }); }
       return api('/reset', { method: 'POST', body: { confirm: 'RESET' } }).then(function (res) {
         if (res.status !== 200) return { ok: false, error: errText(res, 'Reset failed.') };
         token = null; tokenUserId = null; authGen++;
         try {
-          sessionStorage.removeItem('cricket_cloud_token');
-          sessionStorage.removeItem('cricket_cloud_user');
+          sessionStorage.removeItem('cricket_server_token');
+          sessionStorage.removeItem('cricket_server_user');
         } catch (e) {}
         return fetchState().then(function () { return { ok: true }; });
       });
@@ -1007,18 +1007,18 @@
   /* ---------------- auth facade ---------------- */
   var authFacade = {
     currentUser: function () {
-      if (!isCloud()) return AuthLocal.currentUser();
+      if (!isServer()) return AuthLocal.currentUser();
       if (!tokenUserId) return null;
       var u = cache.users.filter(function (x) { return x.id === tokenUserId; })[0];
       return u ? clone(u) : null;
     },
     findUser: function (id) {
-      if (!isCloud()) return AuthLocal.findUser(id);
+      if (!isServer()) return AuthLocal.findUser(id);
       var u = cache.users.filter(function (x) { return x.id === id; })[0];
       return u ? clone(u) : null;
     },
     login: function (username, password) {
-      if (!isCloud()) return resolved(AuthLocal.login(username, password));
+      if (!isServer()) return resolved(AuthLocal.login(username, password));
       var gen = authGen;
       return api('/auth/login', { method: 'POST', body: { username: username, password: password }, allow401: true })
         .then(function (res) {
@@ -1027,8 +1027,8 @@
           token = res.json.token;
           tokenUserId = res.json.user.id;
           try {
-            sessionStorage.setItem('cricket_cloud_token', token);
-            sessionStorage.setItem('cricket_cloud_user', tokenUserId);
+            sessionStorage.setItem('cricket_server_token', token);
+            sessionStorage.setItem('cricket_server_user', tokenUserId);
           } catch (e) {}
           return fetchState().then(function () {
             if (token !== res.json.token) return { ok: false, error: 'Session changed — please log in again.' };
@@ -1037,23 +1037,23 @@
         }).catch(function () { return { ok: false, error: 'Cannot reach the server. Check your connection.' }; });
     },
     logout: function () {
-      if (!isCloud()) { AuthLocal.logout(); return resolved({ ok: true }); }
+      if (!isServer()) { AuthLocal.logout(); return resolved({ ok: true }); }
       token = null; tokenUserId = null; authGen++;
       try {
-        sessionStorage.removeItem('cricket_cloud_token');
-        sessionStorage.removeItem('cricket_cloud_user');
+        sessionStorage.removeItem('cricket_server_token');
+        sessionStorage.removeItem('cricket_server_user');
       } catch (e) {}
       return fetchState().then(function () { return { ok: true }; });
     },
     changeOwnPassword: function (user, currentPassword, newPassword) {
-      if (!isCloud()) return resolved(AuthLocal.changeOwnPassword(user, currentPassword, newPassword));
+      if (!isServer()) return resolved(AuthLocal.changeOwnPassword(user, currentPassword, newPassword));
       return api('/auth/change-password', { method: 'POST',
         body: { currentPassword: currentPassword, newPassword: newPassword } }).then(function (res) {
         return res.status === 200 ? { ok: true } : { ok: false, error: errText(res, 'Password change failed.') };
       });
     },
     createUser: function (actor, data) {
-      if (!isCloud()) return resolved(AuthLocal.createUser(actor, data));
+      if (!isServer()) return resolved(AuthLocal.createUser(actor, data));
       return api('/users', { method: 'POST', body: data }).then(function (res) {
         if (res.status !== 200) return { ok: false, error: errText(res, 'Could not create user.') };
         cache.users.push(res.json.user);
@@ -1062,7 +1062,7 @@
       });
     },
     updateUser: function (actor, id, fields) {
-      if (!isCloud()) return resolved(AuthLocal.updateUser(actor, id, fields));
+      if (!isServer()) return resolved(AuthLocal.updateUser(actor, id, fields));
       return api('/users/' + encodeURIComponent(id), { method: 'PUT', body: fields }).then(function (res) {
         if (res.status !== 200) return { ok: false, error: errText(res, 'Could not update user.') };
         cache.users = cache.users.map(function (u) { return u.id === id ? res.json.user : u; });
@@ -1071,14 +1071,14 @@
       });
     },
     resetPassword: function (actor, id, newPassword) {
-      if (!isCloud()) return resolved(AuthLocal.resetPassword(actor, id, newPassword));
+      if (!isServer()) return resolved(AuthLocal.resetPassword(actor, id, newPassword));
       return api('/users/' + encodeURIComponent(id), { method: 'PUT', body: { password: newPassword } })
         .then(function (res) {
           return res.status === 200 ? { ok: true } : { ok: false, error: errText(res, 'Password reset failed.') };
         });
     },
     deleteUser: function (actor, id) {
-      if (!isCloud()) return resolved(AuthLocal.deleteUser(actor, id));
+      if (!isServer()) return resolved(AuthLocal.deleteUser(actor, id));
       return api('/users/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
         if (res.status !== 200) return { ok: false, error: errText(res, 'Could not delete user.') };
         cache.users = cache.users.filter(function (u) { return u.id !== id; });
@@ -1101,13 +1101,13 @@
   };
 
   // permissions.js resolves the default current user via global.Auth;
-  // publish the facade so can() sees the cloud session too. (AuthLocal
+  // publish the facade so can() sees the server session too. (AuthLocal
   // above captured the original js/auth.js exports before this.)
   global.Auth = authFacade;
 
   global.Backend = {
     init: init, retryInit: retryInit,
-    isCloud: isCloud, isUnsetup: isUnsetup, modeLabel: modeLabel,
+    isServer: isServer, isUnsetup: isUnsetup, modeLabel: modeLabel,
     mode: function () { return mode; },
     online: function () { return online; },
     storage: storageFacade, auth: authFacade,

@@ -1,9 +1,9 @@
 /*
  * config.js — Runtime configuration for the data backend.
- * apiBase: where the Vercel serverless API lives (same origin).
+ * apiBase: where the server API lives (same origin, served by the Next.js route handler).
  * probeTimeoutMs: how long to wait for /api/health before falling
  * back to local (localStorage) mode.
- * pollMs: cloud live-update polling interval.
+ * pollMs: server-mode live-update polling interval.
  */
 (function (global) {
   'use strict';

@@ -1,18 +1,18 @@
 # Software Requirements Specification (SRS)
 
-## Cricket Tournament & Live Scoring Web Application (Cloud + Local Modes)
+## Cricket Tournament & Live Scoring Web Application (Server + Local Modes)
 
 | Field | Detail |
 |---|---|
-| Project | Cricket Tournament & Live Scoring — Next.js web app (vanilla-JS UI in public/) with MySQL cloud backend |
+| Project | Cricket Tournament & Live Scoring — Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
 | Author / Owner | Md Sayem Sobhan Milad |
-| Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (self-hosting variant; the Vercel deployment lives in cricket-tournament-live-scoring) |
-| Document version | 2.0.7 |
+| Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (standalone self-hosted project) |
+| Document version | 2.0.8 |
 | Date | 8 December 2026 |
-| Application version | v9.0.0 (Next.js + MySQL migration: App Router API route handler over the same dispatcher/handlers, `npm run build` deployment, UI preserved byte-for-byte in `public/` — see FR-API-15/16; MySQL 8 data layer via the `mysql2` driver — FR-API-17; v8.2.1 session-race fix; v8.2 watermark hardening) |
+| Application version | v9.0.1 (standalone cleanup: server-mode wording, no third-party hosting references, Next.js workspace-root pinned; v9.0.0 Next.js + MySQL migration: App Router API route handler over the same dispatcher/handlers, `npm run build` deployment, UI preserved byte-for-byte in `public/` — see FR-API-15/16; MySQL 8 data layer via the `mysql2` driver — FR-API-17; v8.2.1 session-race fix; v8.2 watermark hardening) |
 | Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, MySQL data layer). Build: `npm run build`; run: `npm start` |
-| Data storage | Cloud mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on a VPS, or any hosted MySQL 8 reachable by `DATABASE_URL`; Local mode: browser `localStorage` (session in `sessionStorage`) |
-| Deployment | VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix E), or Vercel (Next.js preset, automatic build) with a hosted MySQL 8 database (Appendix D) |
+| Data storage | Server mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on the server (MySQL 8 reachable by `DATABASE_URL`); Local mode: browser `localStorage` (session in `sessionStorage`) |
+| Deployment | Self-hosted VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix D) |
 
 ---
 
@@ -40,19 +40,19 @@ This document specifies the complete software requirements of the Cricket Tourna
 
 ### 1.2 Scope
 
-The system is a web application for managing cricket tournaments and scoring matches ball-by-ball in real time. It runs in two modes, auto-detected at load: **cloud mode** (deployed on a server; data saved server-side in MySQL; every browser/device sees the same live data) and **local mode** (opening `index.html` in any modern browser, including from `file://`, fully offline; data in the browser only). In scope:
+The system is a web application for managing cricket tournaments and scoring matches ball-by-ball in real time. It runs in two modes, auto-detected at load: **server mode** (deployed on a server; data saved server-side in MySQL; every browser/device sees the same live data) and **local mode** (opening `index.html` in any modern browser, including from `file://`, fully offline; data in the browser only). In scope:
 
 - Public, no-login browsing of tournaments, fixtures, points tables, statistics, live and completed scorecards.
 - Authenticated tournament creation and management (teams, players, fixtures, settings).
 - Standalone matches: one-off matches arranged without a tournament, with their own teams and players.
 - Delegation: owners assign co-owners (full owner parity), co-organizers, scorers, and viewers; per-match scorer assignment.
-- Ball-by-ball live scoring with a complete cricket rules engine, unlimited undo/redo while a match is live, a swap-batters control, and live updates (cross-tab in local mode; across devices in cloud mode).
+- Ball-by-ball live scoring with a complete cricket rules engine, unlimited undo/redo while a match is live, a swap-batters control, and live updates (cross-tab in local mode; across devices in server mode).
 - Points tables with Net Run Rate (NRR), tournament statistics (most runs / most wickets), and automatic Man of the Match calculation.
 - Downloadable PDF scorecards generated in the browser.
-- JSON export/import for backup and migration (including local → cloud); deletion and factory-reset facilities.
-- Cloud mode: server-side authentication (bcrypt + JWT), server-enforced permissions, version-checked score writes safe for multiple simultaneous scorers, and watermark-based live synchronization (Section 3.20).
+- JSON export/import for backup and migration (including local → server); deletion and factory-reset facilities.
+- Server mode: server-side authentication (bcrypt + JWT), server-enforced permissions, version-checked score writes safe for multiple simultaneous scorers, and watermark-based live synchronization (Section 3.20).
 
-Out of scope: payments, messaging, ball-tracking/video features, and push-based (WebSocket) real-time transport (cloud sync is polling-based).
+Out of scope: payments, messaging, ball-tracking/video features, and push-based (WebSocket) real-time transport (server sync is polling-based).
 
 ### 1.3 Definitions & Abbreviations
 
@@ -74,7 +74,7 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 | Co-owner | An assignee with full owner parity: every tournament-scoped action the owner can perform, including deleting the tournament |
 | Standalone match | A one-off match arranged without a tournament; carries its own two teams and player pool |
 | Swap event | A non-ball event-log entry recording that the scorer swapped the striker/non-striker ends |
-| Cloud mode | App served over HTTP(S) with a reachable `/api`; data in MySQL, shared across devices |
+| Server mode | App served over HTTP(S) with a reachable `/api`; data in MySQL, shared across devices |
 | Local mode | App opened from `file://` or a static host without the API; data in browser `localStorage` only |
 | Watermark | ISO timestamp a client last synced to; `/api/changes` returns everything changed since it |
 | Tombstone | Server-side deletion marker (`id`, `kind`, `at`) so polling clients learn of deletions |
@@ -83,16 +83,16 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 
 ### 1.4 References
 
-1. Project repository: https://github.com/MdSayemSobhanMilad/cricket-tournament-live-scoring
+1. Project repository: https://github.com/MdSayemSobhanMilad/Cricdoc
 2. `README.md` in the repository (run instructions, schema, permission matrix).
-3. Source modules: frontend `public/js/scoring.js`, `public/js/points.js`, `public/js/settings.js`, `public/js/stats.js`, `public/js/storage.js`, `public/js/auth.js`, `public/js/permissions.js`, `public/js/scrollkeeper.js`, `public/js/pdf.js`, `public/js/config.js`, `public/js/backend.js`, `public/js/app.js` with `public/index.html` + `public/css/styles.css`; cloud API: one Next.js catch-all route handler (`app/api/[...path]/route.js`) adapting requests to the shared dispatcher `lib/dispatch.js`, plus `lib/db.js`, `lib/auth.js`, `lib/handlers.js`, `lib/http.js`; Next.js shell `app/layout.js`, `app/page.js`, `next.config.mjs`.
-4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js` (230 automated tests).
-5. Vercel documentation (serverless functions, environment variables) and MySQL 8 / `mysql2` driver documentation.
+3. Source modules: frontend `public/js/scoring.js`, `public/js/points.js`, `public/js/settings.js`, `public/js/stats.js`, `public/js/storage.js`, `public/js/auth.js`, `public/js/permissions.js`, `public/js/scrollkeeper.js`, `public/js/pdf.js`, `public/js/config.js`, `public/js/backend.js`, `public/js/app.js` with `public/index.html` + `public/css/styles.css`; server API: one Next.js catch-all route handler (`app/api/[...path]/route.js`) adapting requests to the shared dispatcher `lib/dispatch.js`, plus `lib/db.js`, `lib/auth.js`, `lib/handlers.js`, `lib/http.js`; Next.js shell `app/layout.js`, `app/page.js`, `next.config.mjs`.
+4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js`, `tests/mysqldb.test.js`, `tests/nextapi.test.js` (257 automated tests).
+5. Next.js 15 documentation (App Router route handlers, `next build`/`next start`) and MySQL 8 / `mysql2` driver documentation.
 
 ### 1.5 Document Conventions
 
 - Functional requirements are numbered `FR-<AREA>-<NN>`; non-functional requirements `NFR-<AREA>-<NN>`.
-- "Shall" denotes a mandatory requirement. All requirements in Section 3 are implemented in application v8 unless explicitly marked as a limitation in Section 10. Requirements in Sections 3.1–3.19 apply to both modes unless stated; Section 3.20 (FR-API) applies to cloud mode.
+- "Shall" denotes a mandatory requirement. All requirements in Section 3 are implemented in application v8 unless explicitly marked as a limitation in Section 10. Requirements in Sections 3.1–3.19 apply to both modes unless stated; Section 3.20 (FR-API) applies to server mode.
 - Priority is uniform (all requirements are core to the delivered product); ordering within a subsection is logical, not priority-based.
 
 ---
@@ -101,25 +101,25 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 
 ### 2.1 Product Perspective
 
-The product is a static web application with an optional cloud tier. In **local mode** the browser is the runtime, `localStorage` is the database, and JSON export/import is the data-exchange mechanism. In **cloud mode** the same frontend is served by the Next.js server alongside its API route handler backed by MySQL; the server is the source of truth and every device renders from a synced in-memory cache. The architecture is modular:
+The product is a static web application with an optional server tier. In **local mode** the browser is the runtime, `localStorage` is the database, and JSON export/import is the data-exchange mechanism. In **server mode** the same frontend is served by the Next.js server alongside its API route handler backed by MySQL; the server is the source of truth and every device renders from a synced in-memory cache. The architecture is modular:
 
 - **Pure engines** (no DOM access, independently testable in Node): scoring engine, points/NRR calculator, statistics/MoM calculator, settings resolver, PDF generator, scroll-preservation helper.
-- **Storage layer**: schema, seeding/migration, CRUD, undo/redo stacks, export/import, activity logging (local mode); pure score operations (`scoreOps`) shared with the cloud backend.
+- **Storage layer**: schema, seeding/migration, CRUD, undo/redo stacks, export/import, activity logging (local mode); pure score operations (`scoreOps`) shared with the server backend.
 - **Auth & permissions layer**: session handling and a central `can(action, resource)` authorization helper — the same UMD module is required by the API, so server enforcement cannot drift from client rules.
-- **Backend layer** (`js/backend.js`): mode detection (probe `/api/health`), local/cloud facades with identical read APIs, cloud bootstrap + 5 s watermark polling, and version-checked score writes with 409 recompute-and-retry.
-- **Cloud API layer** (`app/api/[...path]/route.js` + `lib/`): Next.js route handler adapting requests to the shared dispatcher; MySQL data access (JSON documents, version-checked scores, tombstones; `mysql2` driver — FR-API-17), bcrypt/JWT auth with dataset-epoch invalidation, and endpoint handlers that re-check every permission server-side.
-- **Presentation layer**: hash-routed SPA views, scoring pad UI, toasts/modals, live refresh (cross-tab locally; cross-device in cloud mode).
+- **Backend layer** (`js/backend.js`): mode detection (probe `/api/health`), local/server facades with identical read APIs, server bootstrap + 5 s watermark polling, and version-checked score writes with 409 recompute-and-retry.
+- **Server API layer** (`app/api/[...path]/route.js` + `lib/`): Next.js route handler adapting requests to the shared dispatcher; MySQL data access (JSON documents, version-checked scores, tombstones; `mysql2` driver — FR-API-17), bcrypt/JWT auth with dataset-epoch invalidation, and endpoint handlers that re-check every permission server-side.
+- **Presentation layer**: hash-routed SPA views, scoring pad UI, toasts/modals, live refresh (cross-tab locally; cross-device in server mode).
 
 ### 2.2 Product Functions (Summary)
 
-1. Browse tournaments/matches publicly; watch live scorecards update in real time (across tabs in local mode; across devices in cloud mode).
+1. Browse tournaments/matches publicly; watch live scorecards update in real time (across tabs in local mode; across devices in server mode).
 2. Log in (admin-created accounts only); create and own tournaments; configure rules at global/tournament/match level.
 3. Manage teams and players (one-by-one or bulk comma entry), fixtures (round-robin, knockout, manual).
 4. Set up matches (toss, playing XIs, batting order) and score ball-by-ball with full cricket rules, undo/redo, and instant persistence.
 5. Compute results, points tables with NRR, tournament statistics, and Man of the Match automatically.
 6. Download PDF scorecards; export/import JSON backups; delete data; factory reset.
 7. Administer users, global settings, and view the activity log (admin).
-8. Cloud mode: share one live dataset across all devices — scorers, co-owners, and spectators each use their own phone/browser; concurrent scoring is version-checked so no ball is lost or double-counted; permissions are enforced on the server (Section 3.20).
+8. Server mode: share one live dataset across all devices — scorers, co-owners, and spectators each use their own phone/browser; concurrent scoring is version-checked so no ball is lost or double-counted; permissions are enforced on the server (Section 3.20).
 
 ### 2.3 User Classes & Characteristics
 
@@ -139,25 +139,25 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 
 - Any modern desktop or mobile browser with JavaScript enabled (Chrome, Edge, Firefox, Safari, Android browsers).
 - Local mode: runs from `file://` (double-click `index.html`) or any static host; no internet connection required at runtime.
-- Cloud mode: hosted on a VPS (Next.js + self-hosted MySQL, Appendix E) or on Vercel (Next.js preset) with a hosted MySQL 8 database; clients need an internet connection.
+- Server mode: hosted on your own VPS (Next.js + self-hosted MySQL, Appendix D); clients need an internet connection.
 - Responsive, mobile-first layout; scoring pad is thumb-operated.
 - Development/test environment: Node.js (`npm test` runs all suites; the API suite uses an in-memory database double, no live services needed).
 
 ### 2.5 Design & Implementation Constraints
 
-- C-1: Frontend: only plain HTML, CSS, and vanilla JavaScript. No frameworks, bundlers, transpilers, or external/CDN resources. Server code (cloud mode) is plain Node.js serverless functions (CommonJS); the only runtime dependencies are `@neondatabase/serverless`, `bcryptjs`, and `jsonwebtoken`.
-- C-2: Local mode: no network calls at runtime; all state persists in `localStorage`, the login session in `sessionStorage`. Cloud mode: state persists server-side in MySQL; the JWT session persists in `sessionStorage`. Mode is auto-detected (FR-API-01); the two modes never mix data.
-- C-3: Every ball event shall be persisted immediately (local write, or version-checked server write in cloud mode), so a refresh or crash mid-match loses nothing.
+- C-1: Frontend: only plain HTML, CSS, and vanilla JavaScript served from `public/` — no frontend framework, bundler, transpiler, or external/CDN resources. Server code is a Next.js 15 App Router application (JavaScript) over CommonJS modules in `lib/`; runtime dependencies are `next`, `react`, `react-dom`, `mysql2`, `bcryptjs`, and `jsonwebtoken`.
+- C-2: Local mode: no network calls at runtime; all state persists in `localStorage`, the login session in `sessionStorage`. Server mode: state persists server-side in MySQL; the JWT session persists in `sessionStorage`. Mode is auto-detected (FR-API-01); the two modes never mix data.
+- C-3: Every ball event shall be persisted immediately (local write, or version-checked server write in server mode), so a refresh or crash mid-match loses nothing.
 - C-4: The scoring/points/stats/settings/PDF logic shall be pure (DOM-free) and unit-testable under Node. API handlers shall be testable without HTTP or a real database (injectable DB double).
-- C-5: Every write action shall be permission-gated through the central `can(action, resource)` helper, and write handlers shall re-check permission before mutating data. In cloud mode the server shall re-check with the same `js/permissions.js` module (required, not forked).
+- C-5: Every write action shall be permission-gated through the central `can(action, resource)` helper, and write handlers shall re-check permission before mutating data. In server mode the server shall re-check with the same `js/permissions.js` module (required, not forked).
 
 ### 2.6 Assumptions & Dependencies
 
-- A-1: Local mode: one browser profile holds the authoritative dataset; scorers and spectators who need live sync use tabs of the same browser. Cloud mode: the MySQL database holds the authoritative dataset; clients sync by polling (see Section 3.20 and limitations, Section 10).
+- A-1: Local mode: one browser profile holds the authoritative dataset; scorers and spectators who need live sync use tabs of the same browser. Server mode: the MySQL database holds the authoritative dataset; clients sync by polling (see Section 3.20 and limitations, Section 10).
 - A-2: Limited-overs cricket: one innings per side per match. "Test" format means unlimited overs, still one innings per side.
-- A-3: Users are trusted within their roles. Local-mode authentication is demo-grade (see Section 6.4); cloud-mode authentication is server-side (bcrypt + JWT) with server-enforced permissions.
+- A-3: Users are trusted within their roles. Local-mode authentication is demo-grade (see Section 6.4); server-mode authentication is server-side (bcrypt + JWT) with server-enforced permissions.
 - A-4: Player identity is by name within a tournament; there is no global player registry across tournaments.
-- A-5: Cloud deployment assumes a MySQL 8 database reachable via `DATABASE_URL` and `JWT_SECRET`/`SETUP_TOKEN` environment variables set (Appendices D/E).
+- A-5: Server deployment assumes a MySQL 8 database reachable via `DATABASE_URL` and `JWT_SECRET`/`SETUP_TOKEN` environment variables set (Appendix D).
 
 ---
 
@@ -307,11 +307,11 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 
 - **FR-PUB-01** — The public home page shall be the landing view with no login wall, listing live matches, ongoing tournaments, and recent results.
 - **FR-PUB-02** — Public visitors shall browse tournaments, fixtures, points tables, stats, player lists, live matches, and completed scorecards read-only; write actions shall be hidden; a Login button shall be present in the header.
-- **FR-PUB-03** — Live scorecards shall update in real time without scroll jumps (FR-SCO-13): in local mode, in other tabs of the same browser via the `storage` event plus 2-second polling; in cloud mode, on every device via the 5-second `/api/changes` polling (FR-API-05).
+- **FR-PUB-03** — Live scorecards shall update in real time without scroll jumps (FR-SCO-13): in local mode, in other tabs of the same browser via the `storage` event plus 2-second polling; in server mode, on every device via the 5-second `/api/changes` polling (FR-API-05).
 
 ### 3.14 Data Management (FR-DAT)
 
-- **FR-DAT-01** — Admins shall export the full dataset (all `cricket_*` keys locally; the identical JSON shape from `/api/export` in cloud mode) as a JSON file and import a JSON backup to replace the dataset after validation and confirmation (import logs the user out; they log in with an account from the backup). The format is mode-independent, enabling local → cloud migration.
+- **FR-DAT-01** — Admins shall export the full dataset (all `cricket_*` keys locally; the identical JSON shape from `/api/export` in server mode) as a JSON file and import a JSON backup to replace the dataset after validation and confirmation (import logs the user out; they log in with an account from the backup). The format is mode-independent, enabling local → server migration.
 - **FR-DAT-02** — Owners/co-owners/co-organizers/admins shall export a single tournament (with its matches and scores) as JSON.
 - **FR-DAT-03** — Delete/reset operations: delete tournament (FR-TOR-05); delete match (see FR-DEL; removes match + score + redo stack); reset score (owner/co-owner/co-organizer/admin; clears ball-by-ball record, match returns to upcoming, toss/XIs kept, result discarded); factory reset (admin only; typed `RESET` confirmation; erases all `cricket_*` data and reseeds fresh with only the default admin).
 - **FR-DAT-04** — All destructive operations shall require confirmation and write activity-log entries.
@@ -352,25 +352,24 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 - **FR-SWP-04** — Undo shall remove the last event (ball or swap): undoing a swap restores the ends without changing the ball count shown on the Undo button. Redo shall restore events in order. The match returns to *upcoming* only when no events (balls or swaps) remain. Scoring a new ball or recording a new swap shall clear the redo stack (divergence), as shall the existing divergence triggers.
 - **FR-SWP-05** — Swap shall require `match.score` permission and the multi-scorer conflict guard (FR-SCO-12), persist immediately, and write an activity-log entry.
 
-### 3.20 Cloud Deployment & API (FR-API, cloud mode)
+### 3.20 Server Deployment & API (FR-API, server mode)
 
-- **FR-API-01 (mode detection)** — On load over HTTP(S), the app shall probe `GET /api/health` (1.5 s timeout). Success selects cloud mode; `file://` or probe failure selects local mode with unchanged behavior. The footer shall show a mode badge ("☁ Cloud (Vercel)" / "Local (this device)"; "setup needed" / "reconnecting…" variants in cloud mode). If the API is reachable but the database is uninitialized, the app shall show setup instructions with a Retry action instead of the app.
-- **FR-API-02 (setup)** — `POST|GET /api/setup` guarded by `SETUP_TOKEN` (header `x-setup-token` or `?token=`) shall create the schema and seed the admin account (`admin`/`admin123`, bcrypt-hashed) and global settings. Setup shall be idempotent (safe to call twice; existing data untouched). Non-setup endpoints shall return `503 {error:'not-setup'}` until setup has run. `GET /api/health` shall report `{ok, mode:'cloud', serverTime, setup}`.
+- **FR-API-01 (mode detection)** — On load over HTTP(S), the app shall probe `GET /api/health` (1.5 s timeout). Success selects server mode; `file://` or probe failure selects local mode with unchanged behavior. The footer shall show a mode badge ("Server — shared live data" / "Local (this device)"; "setup needed" / "reconnecting…" variants in server mode). If the API is reachable but the database is uninitialized, the app shall show setup instructions with a Retry action instead of the app.
+- **FR-API-02 (setup)** — `POST|GET /api/setup` guarded by `SETUP_TOKEN` (header `x-setup-token` or `?token=`) shall create the schema and seed the admin account (`admin`/`admin123`, bcrypt-hashed) and global settings. Setup shall be idempotent (safe to call twice; existing data untouched). Non-setup endpoints shall return `503 {error:'not-setup'}` until setup has run. `GET /api/health` shall report `{ok, mode:'server', serverTime, setup}`.
 - **FR-API-03 (auth)** — `POST /api/auth/login` shall verify credentials server-side (bcrypt; legacy local FNV hashes from imported data verify once and are transparently upgraded to bcrypt) and return a JWT (24 h) plus the public user record. `GET /api/auth/me` and `POST /api/auth/change-password` shall require a valid Bearer token. Deactivated accounts shall be rejected. The JWT shall embed the dataset epoch; import and factory reset bump the epoch so previously issued tokens stop working. Clients store the token in `sessionStorage`; a 401 response logs the client out to the login view. Session-race guard (v8.2.1): every client request captures the token it was sent with, and auth-loss signals (401, `authenticated:false` on state/changes) shall be honored only when that sent token is still the current token. A slow response sent before login (e.g. during a database cold start) resolving after login shall not clear the fresh session: stale state responses are discarded and refetched under the current token, stale changes payloads are dropped (the next poll resyncs), and a login resolving after a logout shall not resurrect the session. Genuine expiry (request sent with the current token rejected) still logs the client out.
 - **FR-API-04 (bootstrap)** — `GET /api/state` shall return global settings, the tournaments and matches visible to the caller (public ones for anonymous callers; private ones only for owner/assignees/admin), a score index (`matchId → {version, updatedAt, updatedBy}`) plus full score data for live matches (and matches with redo stacks), users-lite for logged-in callers (empty for public), display-name hints, `serverTime`, `epoch`, and — for admins only — the latest 200 activity entries. Completed scorecards shall be lazy-loaded via `GET /api/scores/:matchId` (view-permission checked; 404 for missing or non-visible).
-- **FR-API-05 (live sync)** — Clients shall poll `GET /api/changes?since=<ISO>&epoch=<n>` every ~5 s (v8.2.2: slowed from 2.5 s to halve Vercel Hobby function-invocation/CPU usage; scored balls still appear within ~5–6 s). The response shall contain tournaments/matches/scores/settings changed at or after the watermark, deletion tombstones, visibility reconciliation (`visibleTournamentIds`), and `serverTime`. An epoch mismatch shall trigger a full `/api/state` refetch. Watermark handling shall be robust: the server canonicalizes `since` to an ISO timestamp before any database comparison, and a missing, malformed, or zero watermark (`since=0`) shall yield a valid full-sync payload (epoch watermark), never a 500 — client input must not be able to fail the timestamp comparison. Remote updates shall re-render preserving scroll and shall not clobber an open modal (deferred until it closes); a remote score change on the scoring route shall reset transient pad picks and notify the scorer.
+- **FR-API-05 (live sync)** — Clients shall poll `GET /api/changes?since=<ISO>&epoch=<n>` every ~5 s (5 s interval keeps server load low; scored balls appear within ~5–6 s). The response shall contain tournaments/matches/scores/settings changed at or after the watermark, deletion tombstones, visibility reconciliation (`visibleTournamentIds`), and `serverTime`. An epoch mismatch shall trigger a full `/api/state` refetch. Watermark handling shall be robust: the server canonicalizes `since` to an ISO timestamp before any database comparison, and a missing, malformed, or zero watermark (`since=0`) shall yield a valid full-sync payload (epoch watermark), never a 500 — client input must not be able to fail the timestamp comparison. Remote updates shall re-render preserving scroll and shall not clobber an open modal (deferred until it closes); a remote score change on the scoring route shall reset transient pad picks and notify the scorer.
 - **FR-API-06 (server authorization)** — Every mutation endpoint shall re-check permission server-side using the same `js/permissions.js` `can()`/`canManageAssignment()` logic as the client, with the caller's identity taken from the JWT. Private tournaments shall be invisible (404) to unauthorized callers on every endpoint.
 - **FR-API-07 (tournaments)** — `PUT /api/tournaments/:id` creates (owner forced to caller; assignments stripped) or updates (organizer required; `ownerId` immutable; assignment changes rejected with `assignments-via-endpoint`; stale `expectedUpdatedAt` → 409). `DELETE /api/tournaments/:id` (owner-level) cascades matches/scores/redo stacks and writes tombstones. Assignments use dedicated endpoints (`POST /api/tournaments/:id/assignments`, `DELETE …/assignments/:userId`) enforcing the FR-ACC guards (owner protection, co-owner grant rules, self-removal), with role-named activity entries.
 - **FR-API-08 (matches)** — `PUT /api/matches/:id` authorizes by field group: creation (`match.create` / `match.createStandalone` with owner forced), edit fields (`match.edit`), setup fields and upcoming→live (`match.setup`, plus upcoming-or-admin lock), live→completed with result (`match.score`), MoM-only change on a completed match (`match.award`), scorer list (`match.assignScorer`), standalone teams/players (`match.setup` + lock). `tournamentId` changes require organizer rights on both tournaments; standalone presence is immutable; live→upcoming only via `POST /api/matches/:id/reset-score` (`score.reset`); upcoming→completed is admin-only. `DELETE /api/matches/:id` (`match.delete`) cascades score/redo + tombstones.
 - **FR-API-09 (scores & concurrency)** — `PUT /api/scores/:matchId {data|null, redo, expectedVersion}` shall store score and redo stack atomically under one version: mismatch → `409 {error:'version-conflict', currentVersion}`; writes to a completed match → 409 `match-completed`; `match.score` permission required. The client shall treat ball/swap/undo/redo/innings-start/finish as semantic operations: on 409 it refetches the fresh score, re-derives and re-validates the intended action (ball intents re-check striker/non-striker/bowler snapshots; a changed crease refuses the ball with a "refreshed — re-enter" message rather than crediting the wrong batter), retries once, and on a second conflict refreshes and asks the scorer to re-enter. No ball shall be lost or double-counted by concurrent scorers. Finish/no-result results and MoM shall be recomputed from the fresh score on retry.
 - **FR-API-10 (users & settings)** — Admin-only: `POST /api/users`, `PUT /api/users/:id` (profile/role/active/password reset; self-deletion forbidden), `DELETE /api/users/:id` (strips tournament assignments and match scorer references server-side), `PUT /api/settings` (global settings).
-- **FR-API-11 (data endpoints)** — `GET /api/export` (admin: full dataset in the local export JSON format; `?tournamentId=` per-tournament under `tournament.export`), `POST /api/import` (admin: replaces the dataset, bumps epoch), `POST /api/reset` (admin, `{confirm:'RESET'}`: wipes and reseeds, bumps epoch). The export format is identical across modes, so a local export imports into the cloud (and vice versa).
+- **FR-API-11 (data endpoints)** — `GET /api/export` (admin: full dataset in the local export JSON format; `?tournamentId=` per-tournament under `tournament.export`), `POST /api/import` (admin: replaces the dataset, bumps epoch), `POST /api/reset` (admin, `{confirm:'RESET'}`: wipes and reseeds, bumps epoch). The export format is identical across modes, so a local export imports into the server (and vice versa).
 - **FR-API-12 (activity)** — The server shall log key mutations itself (setup seed, logins, user create/update/reset-password/delete, assignment add/remove, full export, import, reset) with the caller's userId. `POST /api/activity` accepts client-posted UI-level entries (ball/undo/redo/swap/toss/XI/start/finish etc.) for logged-in users with length validation, preserving the local log's exact texts; `GET /api/activity` (admin) returns the latest 200. The log retains the latest 1000 entries.
 - **FR-API-13 (stamps & retention)** — Every mutation stamps `updated_at` server-side; scores bump `version`. Tombstones are pruned after 7 days; watermark filters use `>=` so same-millisecond mutations are never missed (clients dedupe by version/timestamp equality).
 - **FR-API-14 (local-mode parity)** — Local mode shall keep all v7 behavior and tests unchanged; the backend refactor (pure `scoreOps`, async facades) shall not change local storage keys, formats, or user-visible behavior.
-- **FR-API-15 (Next.js route-handler packaging)** — The cloud API shall ship as a single Next.js App Router catch-all route handler, `app/api/[...path]/route.js` (Node.js runtime, force-dynamic), exporting GET/POST/PUT/DELETE. It shall adapt each Next Request (method, URL, headers, JSON body) to the `(req, res)` shape the shared dispatcher `lib/dispatch.js` and HTTP adapter `lib/http.js` expect, route by path shape to the same dispatch exports as the previous grouped Vercel functions (single-segment actions, `auth/*`, `tournaments/:id[/assignments[/:userId]]`, `matches/:id[/reset-score]`, `scores/:matchId`, `users/:id`), and return the captured status/JSON via `NextResponse`. Every endpoint URL, status code, and body in FR-API-02…12 shall be unchanged; route params reach handlers URL-decoded and merged with query-string values; unknown actions/paths return `404 {error:'not-found'}` and known routes with unsupported methods return 405; health/setup keep their pre-setup exemption. The frontend shall be preserved byte-for-byte: `index.html`, `css/`, and `js/` move under `public/` unchanged, and a `next.config.mjs` beforeFiles rewrite serves `/index.html` at `/` so the hash-routed SPA and all `/api/*` fetch URLs behave exactly as before. Database/auth drivers (`pg`, `bcryptjs`, `jsonwebtoken`, `@neondatabase/serverless`) shall be declared `serverExternalPackages`. This packaging replaces the v8.2 nine grouped Vercel functions and the v8.3.0 `server.js`: one codebase now runs identically on a VPS (`npm run build` + `npm start`) and on Vercel (Next.js preset).
-
-- **FR-API-16 (self-hosting)** — The cloud deployment shall run on a generic Node.js host (Node 18+; e.g. a VPS) as a Next.js production server: `npm install`, create `.env` (Next.js loads it natively; template `.env.example` with placeholders only), `npm run build`, then `npm start` (listens on `PORT`, default 3000). The same `/api/*` routing as FR-API-15 applies, with unknown API paths returning `404 {error:'not-found'}`; static assets are served from `public/` by Next.js (dotfiles such as `.env` are never served). `CRICKET_DB=memory` shall select the in-memory data layer as an explicitly non-persistent demo mode with a startup warning. First-time setup follows the same flow as FR-API-02 (`/api/setup?token=<redacted> once, log in, change the admin password, remove `SETUP_TOKEN`, restart). A step-by-step VPS deployment guide (`DEPLOYMENT.md`, Appendix E) shall document the full server process: Ubuntu preparation and firewall, Node.js 20, MySQL installation (`mysql-server`, `mysql_secure_installation`) and database/user creation (`CREATE DATABASE … utf8mb4`, `CREATE USER 'cricdoc'@'localhost'`, `GRANT ALL PRIVILEGES ON cricdoc.*`), Apache installation, code checkout, `.env` creation, `npm run build`, PM2 process management (`pm2 start npm --name cricdoc -- start`), an Apache virtual host with `mod_proxy` reverse proxy to the app port, Let's Encrypt HTTPS via Certbot's Apache plugin, first-time setup, `mysqldump` backups, updates (`git pull && npm install && npm run build && pm2 restart cricdoc`), and troubleshooting.
+- **FR-API-15 (Next.js route-handler packaging)** — The server API shall ship as a single Next.js App Router catch-all route handler, `app/api/[...path]/route.js` (Node.js runtime, force-dynamic), exporting GET/POST/PUT/DELETE. It shall adapt each Next Request (method, URL, headers, JSON body) to the `(req, res)` shape the shared dispatcher `lib/dispatch.js` and HTTP adapter `lib/http.js` expect, route by path shape to the dispatch exports (single-segment actions, `auth/*`, `tournaments/:id[/assignments[/:userId]]`, `matches/:id[/reset-score]`, `scores/:matchId`, `users/:id`), and return the captured status/JSON via `NextResponse`. Every endpoint URL, status code, and body in FR-API-02…12 shall be unchanged; route params reach handlers URL-decoded and merged with query-string values; unknown actions/paths return `404 {error:'not-found'}` and known routes with unsupported methods return 405; health/setup keep their pre-setup exemption. The frontend shall be preserved byte-for-byte: `index.html`, `css/`, and `js/` live under `public/` unchanged, and a `next.config.mjs` beforeFiles rewrite serves `/index.html` at `/` so the hash-routed SPA and all `/api/*` fetch URLs behave exactly as before. Database/auth drivers (`mysql2`, `bcryptjs`, `jsonwebtoken`) shall be declared `serverExternalPackages`, and `outputFileTracingRoot` shall pin the workspace root to the project directory. One codebase runs the whole product: `npm run build` + `npm start` on the operator's own server (FR-API-16).
+- **FR-API-16 (self-hosting)** — The server deployment shall run on a generic Node.js host (Node 18+; e.g. a VPS) as a Next.js production server: `npm install`, create `.env` (Next.js loads it natively; template `.env.example` with placeholders only), `npm run build`, then `npm start` (listens on `PORT`, default 3000). The same `/api/*` routing as FR-API-15 applies, with unknown API paths returning `404 {error:'not-found'}`; static assets are served from `public/` by Next.js (dotfiles such as `.env` are never served). `CRICKET_DB=memory` shall select the in-memory data layer as an explicitly non-persistent demo mode with a startup warning. First-time setup follows the same flow as FR-API-02 (`/api/setup?token=<redacted> once, log in, change the admin password, remove `SETUP_TOKEN`, restart). A step-by-step VPS deployment guide (`DEPLOYMENT.md`, Appendix D) shall document the full server process: Ubuntu preparation and firewall, Node.js 20, MySQL installation (`mysql-server`, `mysql_secure_installation`) and database/user creation (`CREATE DATABASE … utf8mb4`, `CREATE USER 'cricdoc'@'localhost'`, `GRANT ALL PRIVILEGES ON cricdoc.*`), Apache installation, code checkout, `.env` creation, `npm run build`, PM2 process management (`pm2 start npm --name cricdoc -- start`), an Apache virtual host with `mod_proxy` reverse proxy to the app port, Let's Encrypt HTTPS via Certbot's Apache plugin, first-time setup, `mysqldump` backups, updates (`git pull && npm install && npm run build && pm2 restart cricdoc`), and troubleshooting.
 - **FR-API-17 (MySQL data layer)** — The data-access layer shall run against MySQL 8 (MariaDB 10.6+ compatible) through the `mysql2` promise driver (`lib/db.js`). A tagged-template shim (`mysqlSql`) shall rewrite template interpolations to `?` parameters, returning result rows for SELECTs and the `ResultSetHeader` (`affectedRows`) for writes. Schema: JSON columns for entity documents, `VARCHAR(30)` app-generated ISO-8601 UTC timestamp columns (so `>=` watermark comparisons keep lexicographic semantics identical to the in-memory double), `TINYINT(1)` for `users.active` (mapped to boolean in row mappers), inline indexes, InnoDB/utf8mb4. Upserts shall use `ON DUPLICATE KEY UPDATE`; version-checked score writes/deletes shall use `affectedRows` (MySQL has no `RETURNING`), preserving the `{ok:false, currentVersion}` conflict contract by re-reading the current version on conflict. Initialization detection shall query `information_schema.tables`. All handlers, queries, watermark normalization, and version-checked score semantics shall behave identically to the in-memory test double.
 
 ---
@@ -400,13 +399,13 @@ UI conventions: mobile-first responsive layout; large thumb-friendly scoring but
 
 ### 4.2 Software Interfaces
 
-- Browser APIs: `localStorage` (local mode), `sessionStorage`, `storage` event (local mode), Blob/ObjectURL downloads, hash routing. Cloud mode adds `fetch` calls to the same-origin `/api` JSON endpoints (Section 3.20).
-- Cloud server interfaces: Next.js route handler on Node.js; MySQL 8 via the `mysql2` driver (`DATABASE_URL`); environment variables `JWT_SECRET`, `SETUP_TOKEN`, `PORT`.
-- Node.js runs the automated test suites and the cloud API; the local-mode app needs no Node.
+- Browser APIs: `localStorage` (local mode), `sessionStorage`, `storage` event (local mode), Blob/ObjectURL downloads, hash routing. Server mode adds `fetch` calls to the same-origin `/api` JSON endpoints (Section 3.20).
+- Server server interfaces: Next.js route handler on Node.js; MySQL 8 via the `mysql2` driver (`DATABASE_URL`); environment variables `JWT_SECRET`, `SETUP_TOKEN`, `PORT`.
+- Node.js runs the automated test suites and the server API; the local-mode app needs no Node.
 
 ### 4.3 Communications Interfaces
 
-Local mode: none at runtime — cross-tab communication uses the browser `storage` event within one browser profile; device-to-device transfer is manual JSON export/import (FR-DAT-01). Cloud mode: HTTPS JSON over `/api/*` (Bearer JWT for mutations; public GETs for public data); live sync is client polling of `/api/changes` every ~5 s (no WebSocket/push).
+Local mode: none at runtime — cross-tab communication uses the browser `storage` event within one browser profile; device-to-device transfer is manual JSON export/import (FR-DAT-01). Server mode: HTTPS JSON over `/api/*` (Bearer JWT for mutations; public GETs for public data); live sync is client polling of `/api/changes` every ~5 s (no WebSocket/push).
 
 ---
 
@@ -438,10 +437,10 @@ Swap event: `{type:'swap', at}` — recorded by the Swap batters control (FR-SWP
 
 ### 5.4 Data Retention & Integrity
 
-- Local mode: data persists until deleted by an authorized action, factory reset, or browser site-data clearing. Cloud mode: data persists in MySQL until deleted by an authorized action or factory reset; clearing browser data loses nothing. In both modes users are responsible for JSON backups before destructive operations (FR-DAT-01).
-- Referential integrity is maintained by cascade rules: deleting a tournament deletes its matches/scores/redo stacks; deleting a match deletes its score/redo stack; removing users strips their assignments/scorer references (migration and user deletion paths). In cloud mode deletions additionally write tombstones so polling clients converge (FR-API-13).
+- Local mode: data persists until deleted by an authorized action, factory reset, or browser site-data clearing. Server mode: data persists in MySQL until deleted by an authorized action or factory reset; clearing browser data loses nothing. In both modes users are responsible for JSON backups before destructive operations (FR-DAT-01).
+- Referential integrity is maintained by cascade rules: deleting a tournament deletes its matches/scores/redo stacks; deleting a match deletes its score/redo stack; removing users strips their assignments/scorer references (migration and user deletion paths). In server mode deletions additionally write tombstones so polling clients converge (FR-API-13).
 
-### 5.5 Cloud Database Schema (MySQL)
+### 5.5 Server Database Schema (MySQL)
 
 JSON-document style mirroring the local model (entity bodies are the same JSON shapes as Sections 5.1–5.3; IDs remain client-generated uid strings). Timestamps are app-generated ISO-8601 UTC strings in `VARCHAR(30)` columns, so watermark comparisons keep exact lexicographic semantics:
 
@@ -465,10 +464,10 @@ The data-access layer (`lib/db.js`) exposes one interface over a single tagged-t
 
 ### 6.1 Performance
 
-- **NFR-PERF-01** — Ball entry, undo, and redo shall update the UI effectively instantly in local mode (local computation only). In cloud mode the UI updates on server confirmation (typically well under a second on a warm function; a cold server may take ~1–2 s for the first request after a quiet spell).
-- **NFR-PERF-02** — Public live views shall reflect a scored ball within ~2 seconds in local mode (polling bound; immediately on `storage` events) and within ~5–6 seconds in cloud mode (polling bound).
+- **NFR-PERF-01** — Ball entry, undo, and redo shall update the UI effectively instantly in local mode (local computation only). In server mode the UI updates on server confirmation (typically well under a second on a warm function; a cold server may take ~1–2 s for the first request after a quiet spell).
+- **NFR-PERF-02** — Public live views shall reflect a scored ball within ~2 seconds in local mode (polling bound; immediately on `storage` events) and within ~5–6 seconds in server mode (polling bound).
 - **NFR-PERF-03** — PDF generation for a full two-innings scorecard shall complete in well under a second and produce a small file (reference: ~8.4 KB).
-- **NFR-PERF-04** — Cloud bootstrap shall avoid shipping every completed scorecard: full scores only for live (and redo-bearing) matches; completed scorecards lazy-load on demand (FR-API-04).
+- **NFR-PERF-04** — Server bootstrap shall avoid shipping every completed scorecard: full scores only for live (and redo-bearing) matches; completed scorecards lazy-load on demand (FR-API-04).
 
 ### 6.2 Usability
 
@@ -479,21 +478,21 @@ The data-access layer (`lib/db.js`) exposes one interface over a single tagged-t
 
 ### 6.3 Reliability
 
-- **NFR-REL-01** — A refresh, tab close, or browser crash mid-match shall lose no scored ball (per-ball persistence, FR-SCO-02; in cloud mode, per-ball server persistence).
-- **NFR-REL-02** — Concurrent scoring shall never silently overwrite or lose a ball: local mode detects stale tabs and warns (FR-SCO-12); cloud mode enforces version-checked writes with recompute-and-retry, refusing balls whose crease snapshot changed (FR-API-09).
+- **NFR-REL-01** — A refresh, tab close, or browser crash mid-match shall lose no scored ball (per-ball persistence, FR-SCO-02; in server mode, per-ball server persistence).
+- **NFR-REL-02** — Concurrent scoring shall never silently overwrite or lose a ball: local mode detects stale tabs and warns (FR-SCO-12); server mode enforces version-checked writes with recompute-and-retry, refusing balls whose crease snapshot changed (FR-API-09).
 - **NFR-REL-03** — Derived views (points table, stats) shall always be recomputed from source events, so deletions/resets cannot leave stale aggregates.
-- **NFR-REL-04** — Cloud clients shall converge after deletions, visibility changes, and dataset replacement (tombstones, visibility reconciliation, epoch-triggered refetch, FR-API-05/13); a transient network failure shall surface as a "reconnecting" state and self-heal on the next successful poll.
+- **NFR-REL-04** — Server clients shall converge after deletions, visibility changes, and dataset replacement (tombstones, visibility reconciliation, epoch-triggered refetch, FR-API-05/13); a transient network failure shall surface as a "reconnecting" state and self-heal on the next successful poll.
 
 ### 6.4 Security
 
-- **NFR-SEC-01** — Authorization shall be enforced centrally on every write (C-5). UI hiding is a usability aid; handler re-checks are the enforcement. In cloud mode the server is the enforcement point (same `can()` module, JWT identity), and private data is filtered server-side on every read.
-- **NFR-SEC-02** — Passwords shall be stored hashed, never plain text (bcrypt in cloud mode; legacy local hashes upgrade on first cloud login).
+- **NFR-SEC-01** — Authorization shall be enforced centrally on every write (C-5). UI hiding is a usability aid; handler re-checks are the enforcement. In server mode the server is the enforcement point (same `can()` module, JWT identity), and private data is filtered server-side on every read.
+- **NFR-SEC-02** — Passwords shall be stored hashed, never plain text (bcrypt in server mode; legacy local hashes upgrade on first server login).
 - **NFR-SEC-03 (limitation, local mode)** — Client-side authentication is demo-grade: anyone with access to the browser/device can read or alter `localStorage`. Local mode is intended for friendly/office tournaments on a trusted device, not adversarial environments. The default admin password shall be changed before real use (both modes).
-- **NFR-SEC-04** — Cloud secrets (`JWT_SECRET`, `SETUP_TOKEN`, `DATABASE_URL`) shall live only in Vercel environment variables; the setup endpoint shall be token-guarded and idempotent; API responses shall be `Cache-Control: no-store`; tokens shall be invalidated on dataset replacement via the epoch claim (FR-API-03).
+- **NFR-SEC-04** — Server secrets (`JWT_SECRET`, `SETUP_TOKEN`, `DATABASE_URL`) shall live only in the server's `.env` file (never committed to Git; only the placeholder `.env.example` is); the setup endpoint shall be token-guarded and idempotent; API responses shall be `Cache-Control: no-store`; tokens shall be invalidated on dataset replacement via the epoch claim (FR-API-03).
 
 ### 6.5 Portability & Maintainability
 
-- **NFR-PORT-01** — Local mode shall run from `file://` and from any static host with identical behaviour and no installation step. Cloud mode deploys to Vercel with no build step (framework preset "Other", repo root, `api/` functions auto-detected).
+- **NFR-PORT-01** — Local mode shall run from `file://` and from any static host with identical behaviour and no installation step. Server mode deploys to any Node.js 18+ host with `npm install`, `npm run build`, and `npm start` (Appendix D); the Next.js workspace root is pinned in `next.config.mjs` (`outputFileTracingRoot`) so stray lockfiles in parent directories cannot misdirect the build.
 - **NFR-MAINT-01** — Core logic shall live in pure, documented modules with inline comments covering the storage schema, permission matrix, and settings inheritance; each module (including API handlers, via the DB double) shall be covered by Node tests (Section 9).
 
 ---
@@ -537,7 +536,7 @@ Hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewer > Public*
 11. Swap batters exchanges ends without counting as a ball; it is an undoable event-log entry (FR-SWP).
 12. Standalone matches are self-contained (own teams/players, Global → Match settings) and never affect tournament points or stats (FR-STD).
 13. A co-owner can do everything the tournament owner can, including deleting the tournament; the Owner (creator) can never be removed or demoted through assignments, and any assignee may leave (FR-ACC-09/10).
-14. In cloud mode the server is the source of truth: every write is permission-rechecked server-side, score writes are version-checked, and a ball entered against a stale view is recomputed against fresh state or refused — never lost, never double-counted, never credited to the wrong batter (FR-API-06/09).
+14. In server mode the server is the source of truth: every write is permission-rechecked server-side, score writes are version-checked, and a ball entered against a stale view is recomputed against fresh state or refused — never lost, never double-counted, never credited to the wrong batter (FR-API-06/09).
 
 ---
 
@@ -552,14 +551,14 @@ Automated Node test suites (run: `npm run build` once, then `npm test`, or `node
 | `tests/stats.test.js` | 7 | MoM points arithmetic and tiers, bowler-beats-batter, tie-breaks, NR/tie handling, tournament aggregates (averages, HS*, BBI, caps) |
 | `tests/scroll.test.js` | 5 | Scroll save/restore round-trip, route-key preservation logic |
 | `tests/pdf.test.js` | 7 | PDF structure and xref offsets, content/footers, multi-page pagination, WinAnsi sanitization, model assembly, filenames |
-| `tests/api.test.js` | 147 | Cloud handlers vs in-memory DB: setup idempotency + token guard, login (ok/bad/deactivated), JWT requirement + epoch invalidation after reset/import, user management + delete reference-stripping, assignments (co-organizer cannot grant co-owner, owner protected, self-removal, assignments-via-PUT rejected, stale PUT 409), match diff-authorization (edit/setup/score/award/scorers groups, standalone squad lock, tournament move, status transitions), score version conflicts (409 + retry, redo round-trip, completed lock, organizer-only MoM), state/changes watermarks + tombstones + epoch refetch, private-tournament visibility, delete permissions + cascades (incl. co-owner), export/import round-trip, legacy FNV password upgrade to bcrypt, activity logging, factory reset reseeding; grouped-entry routing simulation (Vercel `req.query` params: login/me/change-password, nested assignment params, encoded ids, 404/405); watermark robustness regression (`since=0`/malformed/missing → 200; fake-pool MySQL binding checks for canonical ISO timestamps) |
-| `tests/backend-race.test.js` | 8 | Cloud session race (FR-API-03 guard): stale public state/changes/401 resolving after login leave the session intact (token, currentUser, private data); genuine expiry with the current token still fires authLost; superseded-token 401 ignored; login resolving after logout discarded. Deterministic deferred-fetch harness over the real `js/backend.js` |
+| `tests/api.test.js` | 147 | Server handlers vs in-memory DB: setup idempotency + token guard, login (ok/bad/deactivated), JWT requirement + epoch invalidation after reset/import, user management + delete reference-stripping, assignments (co-organizer cannot grant co-owner, owner protected, self-removal, assignments-via-PUT rejected, stale PUT 409), match diff-authorization (edit/setup/score/award/scorers groups, standalone squad lock, tournament move, status transitions), score version conflicts (409 + retry, redo round-trip, completed lock, organizer-only MoM), state/changes watermarks + tombstones + epoch refetch, private-tournament visibility, delete permissions + cascades (incl. co-owner), export/import round-trip, legacy FNV password upgrade to bcrypt, activity logging, factory reset reseeding; route-adapter routing simulation (pre-parsed `req.query` params: login/me/change-password, nested assignment params, encoded ids, 404/405); watermark robustness regression (`since=0`/malformed/missing → 200; fake-pool MySQL binding checks for canonical ISO timestamps) |
+| `tests/backend-race.test.js` | 8 | Server session race (FR-API-03 guard): stale public state/changes/401 resolving after login leave the session intact (token, currentUser, private data); genuine expiry with the current token still fires authLost; superseded-token 401 ignored; login resolving after logout discarded. Deterministic deferred-fetch harness over the real `js/backend.js` |
 | `tests/nextapi.test.js` | 12 | Next.js production server (FR-API-15/16): spawns `next start` (PORT env, memory demo mode) — SPA served at `/` via the rewrite, `/js/backend.js` asset, health before setup, setup token guard (403) + seeding, admin login, authenticated state, tournament + match + score round-trip, stale-score 409, `/api/changes` watermark 200, `.env` not served (404), unknown API path 404 JSON |
 | `tests/mysqldb.test.js` | 15 | MySQL data layer (FR-API-17): mysqlSql shim `?`-placeholder order/rows+header passthrough, createMysqlDb over a fake pool (MySQL DDL shape — JSON columns, TINYINT(1), VARCHAR(30) timestamps, inline indexes; information_schema init check; TINYINT→boolean mapping; JSON string/object handling; ON DUPLICATE KEY UPDATE upserts; affectedRows version-conflict paths for putScore/deleteScore; reserved `key`/`value` meta columns; pool exposure) |
 
-Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real Vercel route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — cloud detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v9.0.0, a real-MySQL integration check ran the built Next.js server (`next start`) against a live MySQL-compatible server (MariaDB 10.11 test engine; SQL targets MySQL 8 semantics — no `RETURNING`) through the `mysql2` driver (FR-API-17): health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, score + tournament persistence across a server restart, and schema shape (9 tables, seeded admin row with `active=1`, JSON document columns) — 17/17 checks. Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
+Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — server detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v9.0.0, a real-MySQL integration check ran the built Next.js server (`next start`) against a live MySQL-compatible server (MariaDB 10.11 test engine; SQL targets MySQL 8 semantics — no `RETURNING`) through the `mysql2` driver (FR-API-17): health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, score + tournament persistence across a server restart, and schema shape (9 tables, seeded admin row with `active=1`, JSON document columns) — 17/17 checks. Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
 
-Acceptance criteria (all met at v8): a scorer can run a full match end-to-end (setup → score → result → points/stats/MoM → PDF) on a phone browser offline (local mode) or against the cloud deployment, in a tournament or as a standalone match; a refresh mid-match restores exact state; public viewers see live updates (same-browser tabs locally; any device in cloud mode); undo/redo/swap behave per FR-UND/FR-SWP; Delete match is findable on every Fixtures row and match page (FR-DEL); a co-owner can score, manage, and delete the tournament exactly like the owner while the Owner (creator) remains protected (FR-ACC-09/10); generated PDFs open in standard readers (`pdfinfo`-validated); in cloud mode two scorers on different devices cannot lose or double-count a ball (FR-API-09) and no permission can be bypassed by calling the API directly (FR-API-06).
+Acceptance criteria (all met at v8): a scorer can run a full match end-to-end (setup → score → result → points/stats/MoM → PDF) on a phone browser offline (local mode) or against the server deployment, in a tournament or as a standalone match; a refresh mid-match restores exact state; public viewers see live updates (same-browser tabs locally; any device in server mode); undo/redo/swap behave per FR-UND/FR-SWP; Delete match is findable on every Fixtures row and match page (FR-DEL); a co-owner can score, manage, and delete the tournament exactly like the owner while the Owner (creator) remains protected (FR-ACC-09/10); generated PDFs open in standard readers (`pdfinfo`-validated); in server mode two scorers on different devices cannot lose or double-count a ball (FR-API-09) and no permission can be bypassed by calling the API directly (FR-API-06).
 
 ---
 
@@ -567,12 +566,12 @@ Acceptance criteria (all met at v8): a scorer can run a full match end-to-end (s
 
 Known limitations (by design or constraint):
 
-- L-1: Local-mode auth is not real security (NFR-SEC-03); cloud mode provides server-side auth and enforcement.
-- L-2: Local-mode data is confined to one browser profile; no cross-device live sync (manual JSON transfer only). Clearing site data deletes the dataset — export backups regularly. Cloud mode removes this limitation.
+- L-1: Local-mode auth is not real security (NFR-SEC-03); server mode provides server-side auth and enforcement.
+- L-2: Local-mode data is confined to one browser profile; no cross-device live sync (manual JSON transfer only). Clearing site data deletes the dataset — export backups regularly. Server mode removes this limitation.
 - L-3: One innings pair per match; Test format is unlimited-overs single-innings-per-side. No super overs or DLS; ties stand. Knockout TBD slots are filled manually.
 - L-4: No arbitrary ball editing (corrections are undo + re-enter, keeping the event log consistent).
 - L-5: PDF uses standard Latin fonts; names in non-Latin scripts (e.g. Bengali) degrade to placeholders in the PDF (the app UI itself handles them normally).
-- L-6: Cloud sync is polling-based (~5 s), not push; a scored ball appears on other devices within a few seconds, not instantly. Cloud mode requires internet. Non-score concurrent edits (e.g. two organizers editing the same tournament) resolve as last-writer-refreshed: the stale editor is told to redo the change rather than having it auto-merged.
+- L-6: Server sync is polling-based (~5 s), not push; a scored ball appears on other devices within a few seconds, not instantly. Server mode requires internet. Non-score concurrent edits (e.g. two organizers editing the same tournament) resolve as last-writer-refreshed: the stale editor is told to redo the change rather than having it auto-merged.
 
 Candidate future enhancements: push-based live sync (WebSocket/SSE); super-over tie resolution; DLS rain adjustments; wagon-wheel/manhattan charts; player career profiles across tournaments; shareable public links per match; Bangla UI localization.
 
@@ -587,34 +586,6 @@ Candidate future enhancements: push-based live sync (WebSocket/SSE); super-over 
 3. Create scorer/organizer accounts (Admin → Users) as needed.
 4. Create a tournament → add teams/players → generate fixtures → set up and score matches.
 
-### Appendix D — Cloud Deployment (Vercel + Hosted MySQL)
-
-1. In Vercel, *Add New → Project* and import the GitHub repository. Framework preset: **Next.js** (auto-detected); root directory: repo root; Vercel runs `npm run build` automatically.
-2. Create a MySQL 8 database with any hosted MySQL provider and add its connection string as the `DATABASE_URL` environment variable (`mysql://user:password@host:3306/database`).
-3. *Settings → Environment Variables*: add `JWT_SECRET` (long random string) and `SETUP_TOKEN` (random string).
-4. Deploy (or redeploy after steps 2–3).
-5. Visit `https://<project>.vercel.app/api/setup?token=YOUR_SETUP_TOKEN` once to create tables and seed the admin (idempotent; `SETUP_TOKEN` may be removed afterwards).
-6. Log in as `admin` / `admin123`, change the password, create helper accounts, and assign co-owners/scorers — they now work from their own devices.
-7. Migrating local data: export the full dataset JSON in local mode (Admin → Data), then import it in cloud mode as admin (FR-DAT-01); legacy passwords keep working and upgrade to bcrypt on first login.
-
-The API deploys as the Next.js route handler `app/api/[...path]/route.js` (FR-API-15) — native App Router catch-all routing, so every multi-segment route (`/api/auth/login`, `/api/tournaments/:id`, …) is handled; no paid plan is required.
-
-### Appendix E — VPS Deployment (Self-Hosted MySQL + Apache)
-
-The same project runs on your own VPS (Ubuntu 22.04/24.04) as a Next.js production server (FR-API-16) with MySQL on the same machine (FR-API-17); the full step-by-step guide with exact commands is `DEPLOYMENT.md` in the project root. Summary:
-
-1. Prepare the server: `apt update && apt upgrade -y`; firewall (`ufw`) allows OpenSSH, 80, 443. Point the domain's A record at the VPS IP.
-2. Install Node.js 20 LTS (NodeSource `setup_20.x`), MySQL, Apache, and Git (`apt install -y nodejs mysql-server apache2 git`), then run `sudo mysql_secure_installation` once.
-3. Create the database: `sudo mysql -e "CREATE DATABASE cricdoc CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER 'cricdoc'@'localhost' IDENTIFIED BY '…'; GRANT ALL PRIVILEGES ON cricdoc.* TO 'cricdoc'@'localhost'; FLUSH PRIVILEGES;"`. Verify with `mysql -u cricdoc -p -e "SELECT 1;"`.
-4. Clone the repo to `/var/www/cricdoc`; `npm install`.
-5. Create `.env` from `.env.example`: `DATABASE_URL=mysql://cricdoc:…@localhost:3306/cricdoc `JWT_SECRET` and `SETUP_TOKEN` from `openssl rand -hex 32`, `PORT=3000`; `chmod 600 .env`.
-6. Build and test run (`npm run build`; `npm start`; `curl http://localhost:3000/api/health`), then run permanently under PM2 (`pm2 start npm --name cricdoc -- start`, `pm2 save`, `pm2 startup`).
-7. Apache virtual host: `a2enmod proxy proxy_http headers ssl rewrite`; `/etc/apache2/sites-available/cricdoc.conf` with `ServerName`, `ProxyPreserveHost On`, `ProxyPass`/`ProxyPassReverse` to `http://127.0.0.1:3000/`, `RequestHeader set X-Forwarded-Proto "http"`, and per-site logs; `a2ensite cricdoc`, `a2dissite 000-default`, `apache2ctl configtest`, `systemctl reload apache2`.
-8. HTTPS: `apt install -y certbot python3-certbot-apache`; `certbot --apache -d your-domain` (auto-renewing).
-9. First-time setup: visit `https://your-domain/api/setup?token=…` once (creates tables + seeds `admin`/`admin123`), log in, change the admin password immediately, remove `SETUP_TOKEN` from `.env`, `pm2 restart cricdoc`.
-
-Data lives in your own MySQL, so all devices share live scores exactly as on Vercel, with no third-party service or usage limits. Backups: daily `mysqldump` cron (7-day retention; restore by piping the dump into `mysql`) plus in-app JSON export (Admin → Data). Updates: `git pull && npm install && npm run build && pm2 restart cricdoc` (the build step is required — `npm start` serves the compiled `.next/` output). `CRICKET_DB=memory` runs a database-free demo whose data is lost on restart. Troubleshooting covers PM2/Apache logs (`/var/log/apache2/error.log`), proxy-module 502/503s, `configtest` errors, missing `DATABASE_URL`, MySQL service status, access-denied (user/host mismatch), unknown-database errors, and port conflicts.
-
 ### Appendix B — Man of the Match Formula (Quick Reference)
 
 Batting: runs + 1/four + 2/six + milestones (50:+10, 100:+15 more) + SR bonus (≥10 balls: SR≥150:+10, SR≥200:+20) + not-out:+5.
@@ -627,7 +598,7 @@ Fielding: +10 per catch/stumping/run-out. Winning team: +10 each. Ties: winning 
 app/layout.js               Next.js root layout (metadata)
 app/page.js                 Placeholder root route ('/' rewrite serves the SPA)
 app/api/[...path]/route.js  Next.js API entry: adapts requests to lib/dispatch.js (FR-API-15)
-next.config.mjs             Next.js config ('/' → /index.html rewrite, serverExternalPackages)
+next.config.mjs             Next.js config ('/' → /index.html rewrite, serverExternalPackages, outputFileTracingRoot pinned to the project)
 lib/dispatch.js             Shared API routing (FR-API-15)
 lib/db.js                   MySQL data layer: mysql2 driver + in-memory double (JSON columns, versions, tombstones, watermark hardening)
 lib/auth.js                 bcrypt/JWT auth with epoch invalidation
@@ -645,9 +616,9 @@ public/js/permissions.js    Central can(action, resource) + matrix (shared with 
 public/js/scrollkeeper.js   Scroll preservation across re-renders
 public/js/pdf.js            Hand-written PDF scorecard generator (pure)
 public/js/config.js         Backend config (API base, probe timeout, poll interval)
-public/js/backend.js        Local/cloud backend: mode detect, cache + polling, version-checked writes
+public/js/backend.js        Local/server backend: mode detect, cache + polling, version-checked writes
 public/js/app.js            Router, views, scoring UI, toasts/modals
-tests/*.test.js             255 Node tests (9 suites)
+tests/*.test.js             257 Node tests (9 suites)
 package.json                Next.js + dependencies (next, react, mysql2, bcryptjs, jsonwebtoken); scripts dev/build/start/test
 .env.example                Environment template (placeholders only)
 DEPLOYMENT.md               VPS deployment guide (Next.js build + MySQL + Apache + PM2 + HTTPS)
@@ -655,4 +626,21 @@ docs/SRS.md                 This document
 README.md                   Run/deploy guide, schema, matrix, limitations
 ```
 
-*End of SRS v2.0.7.*
+### Appendix D — VPS Deployment (Self-Hosted MySQL + Apache)
+
+The same project runs on your own VPS (Ubuntu 22.04/24.04) as a Next.js production server (FR-API-16) with MySQL on the same machine (FR-API-17); the full step-by-step guide with exact commands is `DEPLOYMENT.md` in the project root. Summary:
+
+1. Prepare the server: `apt update && apt upgrade -y`; firewall (`ufw`) allows OpenSSH, 80, 443. Point the domain's A record at the VPS IP.
+2. Install Node.js 20 LTS (NodeSource `setup_20.x`), MySQL, Apache, and Git (`apt install -y nodejs mysql-server apache2 git`), then run `sudo mysql_secure_installation` once.
+3. Create the database: `sudo mysql -e "CREATE DATABASE cricdoc CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER 'cricdoc'@'localhost' IDENTIFIED BY '…'; GRANT ALL PRIVILEGES ON cricdoc.* TO 'cricdoc'@'localhost'; FLUSH PRIVILEGES;"`. Verify with `mysql -u cricdoc -p -e "SELECT 1;"`.
+4. Clone the repo to `/var/www/cricdoc`; `npm install`.
+5. Create `.env` from `.env.example`: `DATABASE_URL=mysql://cricdoc:…@localhost:3306/cricdoc `JWT_SECRET` and `SETUP_TOKEN` from `openssl rand -hex 32`, `PORT=3000`; `chmod 600 .env`.
+6. Build and test run (`npm run build`; `npm start`; `curl http://localhost:3000/api/health`), then run permanently under PM2 (`pm2 start npm --name cricdoc -- start`, `pm2 save`, `pm2 startup`).
+7. Apache virtual host: `a2enmod proxy proxy_http headers ssl rewrite`; `/etc/apache2/sites-available/cricdoc.conf` with `ServerName`, `ProxyPreserveHost On`, `ProxyPass`/`ProxyPassReverse` to `http://127.0.0.1:3000/`, `RequestHeader set X-Forwarded-Proto "http"`, and per-site logs; `a2ensite cricdoc`, `a2dissite 000-default`, `apache2ctl configtest`, `systemctl reload apache2`.
+8. HTTPS: `apt install -y certbot python3-certbot-apache`; `certbot --apache -d your-domain` (auto-renewing).
+9. First-time setup: visit `https://your-domain/api/setup?token=…` once (creates tables + seeds `admin`/`admin123`), log in, change the admin password immediately, remove `SETUP_TOKEN` from `.env`, `pm2 restart cricdoc`.
+
+Data lives in your own MySQL, so all devices share live scores with no third-party service or usage limits. Backups: daily `mysqldump` cron (7-day retention; restore by piping the dump into `mysql`) plus in-app JSON export (Admin → Data). Updates: `git pull && npm install && npm run build && pm2 restart cricdoc` (the build step is required — `npm start` serves the compiled `.next/` output). `CRICKET_DB=memory` runs a database-free demo whose data is lost on restart. Troubleshooting covers PM2/Apache logs (`/var/log/apache2/error.log`), proxy-module 502/503s, `configtest` errors, missing `DATABASE_URL`, MySQL service status, access-denied (user/host mismatch), unknown-database errors, and port conflicts.
+
+
+*End of SRS v2.0.8.*

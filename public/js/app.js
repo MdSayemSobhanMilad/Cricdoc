@@ -9,11 +9,11 @@
  * Data access goes through the Backend facades (js/backend.js):
  * Storage/Auth below are Backend.storage/Backend.auth. Reads are
  * synchronous (localStorage in local mode, an in-memory cache in
- * cloud mode); mutations return promises and handlers await them.
+ * server mode); mutations return promises and handlers await them.
  *
  * Live updates: in local mode, public scorecards re-render on the
  * `storage` event (other tabs) and poll every 2s as a fallback. In
- * cloud mode the backend polls /api/changes and calls back into
+ * server mode the backend polls /api/changes and calls back into
  * handleRemoteChange(). Scoring persists each ball immediately.
  */
 (function () {
@@ -66,10 +66,10 @@
     if (el) el.textContent = Backend.modeLabel();
     var foot = $('#footer-note');
     if (foot) {
-      foot.textContent = Backend.isCloud()
-        ? 'Cloud mode — data is saved on the server (MySQL database) and shared by every device. Public visitors can watch live and completed matches without an account.'
+      foot.textContent = Backend.isServer()
+        ? 'Server mode — data is saved on the server (MySQL database) and shared by every device. Public visitors can watch live and completed matches without an account.'
         : Backend.isUnsetup()
-          ? 'Cloud database detected but not set up yet — see the setup instructions above.'
+          ? 'Server database detected but not set up yet — see the setup instructions above.'
           : 'Local mode — data is stored in this browser only (localStorage). Use Export/Import to back up or move devices. Public visitors can watch live and completed matches without an account.';
     }
   }
@@ -258,7 +258,7 @@
   async function downloadScorecardPdf(t, m) {
     try {
       if (!Pdf) throw new Error('PDF module unavailable');
-      await Storage.ensureScore(m.id); // cloud: completed scorecards load on demand
+      await Storage.ensureScore(m.id); // server mode: completed scorecards load on demand
       var model = buildScorecardPdfModel(t, Storage.getMatch(m.id) || m);
       var bytes = Pdf.buildScorecardPdf(model);
       var blob = new Blob([bytes], { type: 'application/pdf' });
@@ -297,7 +297,7 @@
   }
   // Pure result computation (no persistence): Storage.finishMatch
   // persists score+match, recomputing via this callback against fresh
-  // state if another scorer saved first in cloud mode.
+  // state if another scorer saved first in server mode.
   function computeFinalResult(t, m, score) {
     var sums = inningsSummaries(t, m, score);
     var result;
@@ -458,14 +458,14 @@
   var scrollKeeper = ScrollKeeper.create(window);
   var lastRouteKey = null;
 
-  function viewCloudUnsetup(app) {
-    app.innerHTML = '<h1>Cloud setup needed</h1><div class="card">' +
-      '<p>The cloud database is connected but has not been initialized yet. One-time setup:</p>' +
-      '<ol><li>Make sure the <strong>MySQL</strong> database is reachable and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set (see DEPLOYMENT.md), then restart/redeploy the app.</li>' +
+  function viewServerUnsetup(app) {
+    app.innerHTML = '<h1>Server setup needed</h1><div class="card">' +
+      '<p>The server database is connected but has not been initialized yet. One-time setup:</p>' +
+      '<ol><li>Make sure the <strong>MySQL</strong> database is reachable and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set (see DEPLOYMENT.md), then restart the app.</li>' +
       '<li>Visit <code>/api/setup?token=YOUR_SETUP_TOKEN</code> once in your browser — it creates the tables and the admin account.</li>' +
       '<li>Come back here and log in as <strong>admin / admin123</strong>, then change the password.</li></ol>' +
       '<div class="row"><button class="btn btn-primary" id="btn-retry-setup">Retry</button></div>' +
-      '<p class="small muted">Full instructions are in the README ("Deploy on Vercel").</p></div>';
+      '<p class="small muted">Full instructions are in DEPLOYMENT.md (Step 11).</p></div>';
     $('#btn-retry-setup').onclick = async function () {
       await Backend.retryInit();
       render();
@@ -481,10 +481,10 @@
     currentRoute = route;
     var seg = route.segments;
     var app = $('#app');
-    if (Backend.isUnsetup()) { viewCloudUnsetup(app); return; }
-    // Cloud: completed scorecards load on demand. Match/scoring/setup
+    if (Backend.isUnsetup()) { viewServerUnsetup(app); return; }
+    // Server mode: completed scorecards load on demand. Match/scoring/setup
     // routes need their score present before rendering.
-    if (Backend.isCloud() && seg[0] === 'match' && seg[1] && seg[1] !== 'new' && seg[1] !== 'new-standalone' &&
+    if (Backend.isServer() && seg[0] === 'match' && seg[1] && seg[1] !== 'new' && seg[1] !== 'new-standalone' &&
         seg[2] !== 'edit' && !Storage.scoreLoaded(seg[1])) {
       app.innerHTML = '<div class="empty">Loading scorecard…</div>';
       var tok = renderToken;
@@ -620,7 +620,7 @@
     html += recent.length ? '<div class="grid grid-2">' + recent.map(function (m) { return matchCard(cardT(m), m); }).join('') + '</div>'
       : '<div class="empty">No completed matches yet.</div>';
     app.innerHTML = html;
-    if (Backend.isCloud()) return; // cloud polling re-renders on remote changes
+    if (Backend.isServer()) return; // server polling re-renders on remote changes
     // Live home refresh: re-render if any live score changes
     var snapshot = JSON.stringify(live.map(function (m) { var s = Storage.loadScore(m.id); return s ? s.updatedAt : ''; }));
     pollTimer = setInterval(function () {
@@ -741,7 +741,7 @@
 
   function tabStats(body, t) {
     var matches = matchesOf(t.id);
-    // Cloud: completed scorecards load on demand — fetch them first.
+    // Server mode: completed scorecards load on demand — fetch them first.
     var missing = matches.filter(function (m) { return m.status === 'completed' && !Storage.scoreLoaded(m.id); });
     if (missing.length) {
       body.innerHTML = '<div class="empty">Loading stats…</div>';
@@ -1977,7 +1977,7 @@
     };
     wireScorersPanel(app, t, m);
     wireMoMCard(t, m);
-    if (m.status === 'live' && !Backend.isCloud()) {
+    if (m.status === 'live' && !Backend.isServer()) {
       var lastSeen = score ? score.updatedAt : '';
       pollTimer = setInterval(function () {
         if ($('#modal-backdrop')) return; // keep modal + scroll intact; retry next tick
@@ -2149,12 +2149,12 @@
     async function applyAndSave(ball) {
       if (!can('match.score', { match: Storage.getMatch(m.id), tournament: t })) return toast('Not allowed.', 'error');
       // Multi-scorer safety. Local mode: abort if another tab scored
-      // since we loaded. Cloud mode: the backend recomputes the ball
+      // since we loaded. Server mode: the backend recomputes the ball
       // against the freshest state (version-checked PUT + one retry)
       // and refuses it only if the striker/bowler snapshots no longer
       // match — so two scorers never lose or mis-credit a ball.
       var fresh = Storage.loadScore(m.id);
-      if (!Backend.isCloud() && fresh && scoringSession.loadedUpdatedAt && fresh.updatedAt !== scoringSession.loadedUpdatedAt) {
+      if (!Backend.isServer() && fresh && scoringSession.loadedUpdatedAt && fresh.updatedAt !== scoringSession.loadedUpdatedAt) {
         toast('Score was updated by ' + userName(fresh.updatedBy) + ' at ' + fmtTime(fresh.updatedAt) + ' — reloading latest.', 'error');
         scoringSession.loadedUpdatedAt = fresh.updatedAt;
         scoringSession.pickedBatterId = null; scoringSession.pickedBowlerId = null;
@@ -2192,9 +2192,9 @@
     var bsw = $('#btn-swap');
     if (bsw) bsw.onclick = async function () {
       if (!can('match.score', { match: Storage.getMatch(m.id), tournament: t })) return toast('Not allowed.', 'error');
-      // Multi-scorer safety, same as ball entry (cloud recomputes).
+      // Multi-scorer safety, same as ball entry (server recomputes).
       var fresh = Storage.loadScore(m.id);
-      if (!Backend.isCloud() && fresh && scoringSession.loadedUpdatedAt && fresh.updatedAt !== scoringSession.loadedUpdatedAt) {
+      if (!Backend.isServer() && fresh && scoringSession.loadedUpdatedAt && fresh.updatedAt !== scoringSession.loadedUpdatedAt) {
         toast('Score was updated by ' + userName(fresh.updatedBy) + ' at ' + fmtTime(fresh.updatedAt) + ' — reloading latest.', 'error');
         scoringSession.loadedUpdatedAt = fresh.updatedAt;
         scoringSession.pickedBatterId = null; scoringSession.pickedBowlerId = null;
@@ -2389,7 +2389,7 @@
       if (!can('match.setup', { match: m, tournament: t })) return toast('Not allowed.', 'error');
       var striker = $('#inn2-striker').value, nonStriker = $('#inn2-nonstriker').value, bowler = $('#inn2-bowler').value;
       if (striker === nonStriker) return toast('Opening batters must differ.', 'error');
-      // buildMeta runs against the freshest score (cloud recompute on
+      // buildMeta runs against the freshest score (server recompute on
       // conflict), so the target always matches innings 1 as stored.
       var res = await Storage.startInnings2(m.id, function (sc) {
         var s1 = Scoring.summary(replayInnings(t, m, sc.innings[0]));
@@ -2644,10 +2644,10 @@
   function viewAdminData(app) {
     if (!adminGuard(app)) return;
     var tournaments = Storage.loadTournaments();
-    var where = Backend.isCloud() ? 'on the server (shared by every device)' : 'in this browser';
+    var where = Backend.isServer() ? 'on the server (shared by every device)' : 'in this browser';
     app.innerHTML = '<h1>Data — backup &amp; restore</h1>' +
       '<div class="card"><h3>Full backup</h3><p class="small muted">Downloads the full dataset (users, tournaments, matches, scores, settings, activity) as one JSON file. ' +
-      'Importing replaces the whole dataset ' + where + '. The same file format works in both modes — export locally, import in the cloud to migrate.</p>' +
+      'Importing replaces the whole dataset ' + where + '. The same file format works in both modes — export locally, import on the server to migrate.</p>' +
       '<div class="row"><button class="btn btn-primary" id="btn-export-all">Export full dataset JSON</button></div>' +
       '<label for="import-file" style="margin-top:1rem">Import backup JSON</label>' +
       '<input type="file" id="import-file" accept=".json,application/json">' +
@@ -2709,7 +2709,7 @@
   }
 
   /* ---------- init ---------- */
-  // Cloud live updates: the backend polls /api/changes and reports
+  // Server live updates: the backend polls /api/changes and reports
   // what changed. Never clobber an open modal (defer to closeModal);
   // on the scoring page, warn + reset picks when another scorer's
   // ball lands, mirroring the local cross-tab behavior.
@@ -2739,8 +2739,8 @@
   });
   window.addEventListener('hashchange', render);
   window.addEventListener('storage', function (e) {
-    // Cross-tab live updates (local mode only; cloud polls instead).
-    if (Backend.isCloud()) return;
+    // Cross-tab live updates (local mode only; server mode polls instead).
+    if (Backend.isServer()) return;
     if (!e.key || e.key.indexOf('cricket_') !== 0) return;
     var seg = currentRoute.segments || [];
     var modalOpen = !!$('#modal-backdrop');

@@ -189,7 +189,7 @@ In a second SSH session:
 curl http://localhost:3000/api/health
 ```
 
-Expect: `{"ok":true,"mode":"cloud","setup":false}` (`setup:false`
+Expect: `{"ok":true,"mode":"server","setup":false}` (`setup:false`
 is correct — you run setup in Step 11). Press `Ctrl+C` to stop the
 test run.
 
@@ -383,6 +383,6 @@ Your `.env` file and database are untouched by updates.
 - For a quick no-database trial, `CRICKET_DB=memory npm start`
   runs a demo whose data is lost on restart. Never use it for a
   real tournament.
-- Prefer not to run a server? The same project also deploys on
-  Vercel (see the README) — but the VPS route above keeps
-  everything, database included, on your own machine.
+- This is a standalone self-hosted project: everything —
+  database included — runs on your own machine, with no
+  third-party hosting service involved.

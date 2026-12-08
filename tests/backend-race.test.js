@@ -1,9 +1,9 @@
 /*
  * tests/backend-race.test.js — Session-race regression tests for
- * js/backend.js (cloud mode).
+ * js/backend.js (server mode).
  *
  * Bug: requests sent BEFORE login (no token) can resolve AFTER login
- * sets the token (Neon cold starts widen the window). The old code
+ * sets the token (server cold starts widen the window). The old code
  * checked `token && !authenticated` with the CURRENT token, so a
  * stale public response killed the fresh session ("Session expired"
  * immediately after login). The fix captures sentToken at send time
@@ -108,16 +108,16 @@ function resolvePending(env, match, status, body) {
   return p;
 }
 
-// Boot in cloud mode, logged out. /state answers by auth header.
+// Boot in server mode, logged out. /state answers by auth header.
 async function bootLoggedOut(env) {
   env.fetchHandler = (url, opts, auth) => {
-    if (url.indexOf('/health') !== -1) return makeResponse(200, { ok: true, mode: 'cloud', setup: true });
+    if (url.indexOf('/health') !== -1) return makeResponse(200, { ok: true, mode: 'server', setup: true });
     if (url.indexOf('/state') !== -1) return makeResponse(200, auth ? authState() : publicState());
     if (url.indexOf('/auth/login') !== -1) return makeResponse(200, { ok: true, token: 'tok1', user: ADMIN });
     return makeResponse(404, { ok: false, error: 'not-found' });
   };
   await env.Backend.init();
-  eq(env.Backend.mode(), 'cloud', 'cloud mode');
+  eq(env.Backend.mode(), 'server', 'server mode');
   eq(env.Backend.auth.currentUser(), null, 'logged out at boot');
 }
 
@@ -143,7 +143,7 @@ test('stale public /state resolving after login does not kill the session', asyn
   await flush();
   eq(env.authLostCalls, 0, 'onAuthLost not called');
   eq(env.Backend.auth.currentUser().id, 'u_admin', 'session survives stale response');
-  eq(env.store.get('cricket_cloud_token'), 'tok1', 'token intact in sessionStorage');
+  eq(env.store.get('cricket_server_token'), 'tok1', 'token intact in sessionStorage');
   ok(env.Backend.storage.getTournament('t_priv'), 'private tournament not wiped by stale state');
 });
 
@@ -159,7 +159,7 @@ test('state sent WITH token returning authenticated:false still expires the sess
   await env.Backend.refreshState();
   await flush();
   eq(env.Backend.auth.currentUser(), null, 'session cleared on genuine expiry');
-  eq(env.store.has('cricket_cloud_token'), false, 'token removed from sessionStorage');
+  eq(env.store.has('cricket_server_token'), false, 'token removed from sessionStorage');
 });
 
 test('stale public /changes after login: no authLost, private data kept', async () => {
@@ -253,7 +253,7 @@ test('401 from a superseded token (re-login in between) does not kill the new se
   await flush();
   eq(env.authLostCalls, 0, 'onAuthLost not called for superseded token');
   eq(env.Backend.auth.currentUser().id, 'u_admin', 'new session survives');
-  eq(env.store.get('cricket_cloud_token'), 'tok2', 'new token intact');
+  eq(env.store.get('cricket_server_token'), 'tok2', 'new token intact');
 });
 
 test('login resolving after a logout does not resurrect the session', async () => {
@@ -273,7 +273,7 @@ test('login resolving after a logout does not resurrect the session', async () =
   await flush();
   eq(res.ok, false, 'late login discarded');
   eq(env.Backend.auth.currentUser(), null, 'stays logged out');
-  eq(env.store.has('cricket_cloud_token'), false, 'no token stored');
+  eq(env.store.has('cricket_server_token'), false, 'no token stored');
 });
 
 (async () => {

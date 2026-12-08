@@ -1,6 +1,6 @@
 # Cricket Tournament & Live Scoring
 
-**Version:** v9.0.0 (Next.js + MySQL — VPS deployment with self-hosted MySQL, see DEPLOYMENT.md; SRS v2.0.7)
+**Version:** v9.0.1 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.0.8)
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -10,10 +10,9 @@ rewrite, no external/CDN resources). Compile it with `npm run build`, run it
 with `npm start`. The app runs in **two modes**, auto-detected at
 load (the footer badge shows which one you are in):
 
-- **☁ Cloud mode (recommended for real tournaments):** the app runs
-  on a server — **your own VPS** (Node.js + MySQL + Apache, see
-  **Deployment** below) or **Vercel** — with data saved server-side
-  in MySQL. Every browser and phone sees the same live data —
+- **Server mode (recommended for real tournaments):** the app runs
+  on **your own server** (Node.js + MySQL + Apache, see
+  **Deployment** below) with data saved server-side in MySQL. Every browser and phone sees the same live data —
   scorers score from their own devices, spectators watch from
   anywhere, and co-owners/co-organizers work from their own
   phones. Real server-side logins (bcrypt passwords + JWT sessions) and
@@ -24,20 +23,17 @@ load (the footer badge shows which one you are in):
 
 ## Deployment
 
-Two ways to put this app online with shared, multi-device live data:
-
-1. **Your own VPS (recommended)** — follow the full step-by-step
-   guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 20,
-   **MySQL** and Apache
-   on the server, create the database, clone this repo to
-   `/var/www/cricdoc`, `npm install`, create your `.env` file
-   (below), compile with **`npm run build`**, run the app under
-   **PM2** (`npm start`), point an **Apache virtual
-   host** (reverse proxy) at it, add **HTTPS** with Certbot, then
-   open the one-time setup URL and change the admin password.
-   Everything — database included — runs on your machine.
-2. **Vercel** — see [Deploy on Vercel](#deploy-on-vercel-shared-cloud-data)
-   below; the app and data behave identically.
+Put this app online with shared, multi-device live data by running
+it on **your own server** — follow the full step-by-step guide in
+**[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 20, **MySQL**
+and Apache on the server, create the database, clone this repo to
+`/var/www/cricdoc`, `npm install`, create your `.env` file
+(below), compile with **`npm run build`**, run the app under
+**PM2** (`npm start`), point an **Apache virtual host** (reverse
+proxy) at it, add **HTTPS** with Certbot, then open the one-time
+setup URL and change the admin password. Everything — database
+included — runs on your machine; no third-party hosting service
+is involved.
 
 ### Creating your `.env` file
 
@@ -59,56 +55,10 @@ contains your database password. Only the placeholder template
 `.env.example` belongs in Git. The full walkthrough, with a filled
 example, is in [DEPLOYMENT.md](DEPLOYMENT.md) (Step 6).
 
-## Deploy on Vercel (shared cloud data)
-
-One-time setup, about five minutes:
-
-1. **Import the repo:** in [Vercel](https://vercel.com), *Add New → Project*,
-   import this GitHub repository. Framework preset: **Next.js** (detected
-   automatically). Root directory: the repo root. Vercel runs
-   `npm run build` and serves the Next.js app — no extra configuration.
-2. **Add the database:** create a MySQL 8 database with any hosted
-   MySQL provider (or point at your VPS MySQL if it accepts remote
-   connections), then add its connection string as the
-   `DATABASE_URL` environment variable in step 3:
-   `mysql://user:password@host:3306/database`.
-3. **Add two environment variables:** *Settings → Environment Variables*:
-   - `JWT_SECRET` — a long random string (signs login tokens). Generate one:
-     `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-   - `SETUP_TOKEN` — any random string (guards the one-time setup endpoint).
-4. **Deploy** (or redeploy, if the first deploy happened before steps 2–3).
-5. **Initialize the database once:** visit
-   `https://<your-project>.vercel.app/api/setup?token=YOUR_SETUP_TOKEN` in
-   your browser. It creates the tables and seeds the admin account. It is
-   safe to call again (idempotent) — you may delete `SETUP_TOKEN` afterwards
-   if you prefer.
-6. **Log in** as `admin` / `admin123`, change the password immediately
-   (Dashboard → Change password), then create accounts for your scorers and
-   co-owners (Admin → Users). They log in from their own phones — assignments
-   and scoring now work across devices.
-7. **Migrating existing local data?** In local mode, Admin → Data → *Export
-   full dataset JSON*; then in cloud mode, log in as admin → Admin → Data →
-   *Import & replace dataset*. Passwords keep working (legacy local hashes
-   are upgraded to bcrypt on first login).
-
-The whole API ships as one Next.js catch-all route handler
-(`app/api/[...path]/route.js`) that adapts each request to the shared
-dispatcher in `lib/dispatch.js` over `lib/handlers.js` — the same
-handlers, permission checks, and version-checked score writes as
-before, on Vercel and on a VPS alike. All `/api/*` URLs behave
-exactly as listed below.
-
-Cloud notes: live updates poll every ~5 seconds, so spectators see a new
-ball within a few seconds. Two scorers can score the same match from
-different phones: score writes are version-checked, and a ball entered
-against a stale view is recomputed against the fresh state (or refused with
-a "refreshed — re-enter" message if the batters changed) — balls are never
-lost or double-counted. Cloud mode needs an internet connection.
-
 ## Self-hosting (your own VPS)
 
-Prefer your own server instead of Vercel? Run the Next.js app
-directly: `npm install`, create `.env`, `npm run build`, then
+Run the Next.js app directly on your server: `npm install`,
+create `.env`, `npm run build`, then
 `npm start` — backed by **MySQL on the same machine**
 (`mysql2` driver). **[DEPLOYMENT.md](DEPLOYMENT.md)** is the
 full VPS walkthrough: Node.js 20 + MySQL + Apache install,
@@ -132,7 +82,7 @@ quick trials.
 > and the public scorecard in another tab of the same browser — the public
 > view updates live (via the `storage` event + 2-second polling). To move
 > data to another device/browser, use Export/Import (below) — or deploy the
-> cloud version and import once.
+> server version and import once.
 
 ## Default account (seeded on first load)
 
@@ -243,7 +193,7 @@ activity-log entry:
   match is completed, since Undo/Redo lock once the result is final.
 - **Factory reset** (admin only) — Admin → **Data** → Danger zone. Type
   `RESET` to confirm: every user, tournament, match, and score is erased
-  (this browser in local mode; the server database in cloud mode) and the
+  (this browser in local mode; the server database in server mode) and the
   app reseeds fresh with only the default admin account. This is the
   guaranteed path to a completely clean page.
 
@@ -330,7 +280,7 @@ defaults), and ball type. You become the match owner.
    **No result** for washouts.
 6. Multi-scorer safety: the score record stores `updatedBy`/`updatedAt`.
    In **local mode**, if another tab scored since you loaded, your next ball
-   triggers a reload warning instead of overwriting. In **cloud mode**,
+   triggers a reload warning instead of overwriting. In **server mode**,
    score writes are version-checked on the server: if another scorer's ball
    landed first, your ball is recomputed against the fresh state and saved
    on top (or, if the batters at the crease changed, refused with a
@@ -412,15 +362,15 @@ matches between the tied teams).
 
 - **Full backup** (Admin → Data): *Export full dataset JSON* downloads the
   complete dataset (every `cricket_*` key locally; the same JSON shape from
-  the server in cloud mode). *Import & replace dataset* validates the file,
+  the server in server mode). *Import & replace dataset* validates the file,
   asks for confirmation, replaces all data, and logs you out (log in with an
   account from the backup). The format is identical in both modes, so a
-  local export imports cleanly into the cloud and vice versa.
+  local export imports cleanly into the server and vice versa.
 - **Per-tournament export** (Tournament → Overview, or Admin → Data):
   downloads one tournament with its matches and scores.
 - To migrate devices (local mode): export on the old device, open the app
-  on the new device, log in as admin, import. To move to the cloud: export
-  locally, then import once in cloud mode as admin.
+  on the new device, log in as admin, import. To move to the server: export
+  locally, then import once in server mode as admin.
 
 ## localStorage schema
 
@@ -463,16 +413,16 @@ public/js/permissions.js    Central can(action, resource) + permission matrix (s
 public/js/scrollkeeper.js   Scroll preservation across re-renders (pure helper, Node-testable)
 public/js/pdf.js            Hand-written PDF scorecard generator (pure, Node-testable)
 public/js/config.js         Backend config (API base, probe timeout, poll interval)
-public/js/backend.js        Local/cloud data backend: mode detect, cloud cache + polling, version-checked score writes with 409 recompute
+public/js/backend.js        Local/server data backend: mode detect, server cache + polling, version-checked score writes with 409 recompute
 public/js/app.js            Router, all views, scoring UI, toasts/modals
 tests/*.test.js             Node test suites (see Tests below); tests/nextapi.test.js runs the built Next.js server
-package.json                Next.js + dependencies (next, react, pg, @neondatabase/serverless, bcryptjs, jsonwebtoken); scripts: dev/build/start/test
+package.json                Next.js + dependencies (next, react, mysql2, bcryptjs, jsonwebtoken); scripts: dev/build/start/test
 .env.example                DATABASE_URL / JWT_SECRET / SETUP_TOKEN / PORT template (VPS)
 docs/SRS.md                 Software Requirements Specification (v2.0.7, incl. Next.js architecture + VPS deployment)
 README.md                   This file
 ```
 
-Cloud API (all JSON; `Authorization: Bearer <JWT>` for mutations; public
+Server API (all JSON; `Authorization: Bearer <JWT>` for mutations; public
 reads where the app is public): `GET /api/health`, `POST|GET /api/setup`
 (token-guarded, idempotent), `POST /api/auth/login`, `GET /api/auth/me`,
 `POST /api/auth/change-password`, `GET /api/state` (bootstrap: settings,
@@ -496,7 +446,7 @@ npm test
 ```
 
 runs all nine suites (257 tests): scoring (20), storage (36), stats (7),
-scroll (5), pdf (7), the cloud API (147, including route-dispatch
+scroll (5), pdf (7), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests
 (15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON
@@ -552,7 +502,7 @@ permission/conflict guards, manually-ended innings reopening).
 
 - **Local-mode auth is demo-grade, not real security.** In local mode,
   passwords are stored as a simple synchronous hash in localStorage; anyone
-  with access to the browser/device can read or alter the data. **Cloud
+  with access to the browser/device can read or alter the data. **Server
   mode** uses real server-side auth (bcrypt + JWT) and enforces every
   permission on the server, so it is suitable for a real shared tournament —
   still change the default admin password and use strong `JWT_SECRET` /
@@ -561,12 +511,12 @@ permission/conflict guards, manually-ended innings reopening).
   export backups regularly. There is no sync between devices except manual
   export/import. Live cross-tab updates work within one browser; viewers on
   other devices will not see updates until data is exported/imported.
-  **Cloud mode** removes this limitation: data lives in MySQL
-  (your VPS, or a hosted MySQL on Vercel) and every device sees the same live
+  **Server mode** removes this limitation: data lives in MySQL
+  on your server and every device sees the same live
   state (polling ~5 s). Keep exporting backups before big changes
   anyway.
-- **Cloud mode needs internet and a server** (your VPS, or
-  Vercel + a hosted MySQL). On a VPS everything runs on your machine
+- **Server mode needs internet and a server** (your VPS).
+  Everything runs on your machine
   with no third-party limits; daily `mysqldump` backups are covered
   in DEPLOYMENT.md. If the network drops mid-match, scoring pauses
   until it returns — keep the paper scoresheet as backup for
