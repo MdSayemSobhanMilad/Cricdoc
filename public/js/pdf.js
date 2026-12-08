@@ -390,7 +390,7 @@
     // Footers (second pass: total page count now known).
     var total = b.pages.length;
     b.pages.forEach(function (ops, i) {
-      var left = 'Generated ' + (model.generatedAt || '') + ' · Cricket Tournament Live Scoring';
+      var left = 'Generated ' + (model.generatedAt || '') + ' · CricMan';
       ops.push('0.4 w ' + fmt(LEFT) + ' 40 m ' + fmt(RIGHT) + ' 40 l S');
       ops.push('BT /F1 7.5 Tf ' + fmt(LEFT) + ' 28 Td (' + escapePdfText(sanitize(left)) + ') Tj ET');
       var pg = 'Page ' + (i + 1) + ' of ' + total;

@@ -1,6 +1,10 @@
-# Cricket Tournament & Live Scoring
+# CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.0.1 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.0.8)
+**Version:** v9.1.0 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.1.0)
+
+![CricMan logo](public/logo.svg)
+
+CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 adds the CricMan logo and a modernized UI. Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,

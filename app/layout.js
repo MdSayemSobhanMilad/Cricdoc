@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Cricdoc — Cricket Tournament & Live Scoring'
+  title: 'CricMan — Cricket Tournament & Live Scoring'
 };
 
 export default function RootLayout({ children }) {

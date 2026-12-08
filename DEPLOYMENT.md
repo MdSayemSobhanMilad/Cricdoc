@@ -1,10 +1,10 @@
-# Deployment Guide — Deploy on Your Own VPS
+# CricMan — Deployment Guide (Deploy on Your Own VPS)
 
-This guide deploys the Cricket Tournament & Live Scoring app on your
+This guide deploys CricMan (cricket tournament & live scoring) on your
 own **VPS** (Ubuntu 22.04 or 24.04), the classic way:
 
 - **MySQL** installed on the server holds all the data.
-- **Node.js** runs the app itself — Cricdoc is a **Next.js** app:
+- **Node.js** runs the app itself — CricMan is a **Next.js** app:
   you compile it once with `npm run build`, then `npm start`
   serves it on port 3000, kept alive by **PM2**.
 - **Apache** sits in front as the web server (virtual host +

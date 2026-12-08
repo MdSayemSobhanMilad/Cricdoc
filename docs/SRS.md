@@ -1,15 +1,15 @@
-# Software Requirements Specification (SRS)
+# CricMan — Software Requirements Specification (SRS)
 
-## Cricket Tournament & Live Scoring Web Application (Server + Local Modes)
+## CricMan: Cricket Tournament & Live Scoring Web Application (Server + Local Modes)
 
 | Field | Detail |
 |---|---|
-| Project | Cricket Tournament & Live Scoring — Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
+| Project | CricMan — cricket tournament & live scoring Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
 | Author / Owner | Md Sayem Sobhan Milad |
 | Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (standalone self-hosted project) |
-| Document version | 2.0.8 |
+| Document version | 2.1.0 |
 | Date | 8 December 2026 |
-| Application version | v9.0.1 (standalone cleanup: server-mode wording, no third-party hosting references, Next.js workspace-root pinned; v9.0.0 Next.js + MySQL migration: App Router API route handler over the same dispatcher/handlers, `npm run build` deployment, UI preserved byte-for-byte in `public/` — see FR-API-15/16; MySQL 8 data layer via the `mysql2` driver — FR-API-17; v8.2.1 session-race fix; v8.2 watermark hardening) |
+| Application version | v9.1.0 (CricMan rebrand: new logo — SVG mark with PNG/favicon derivatives — modernized UI design system in public/css/styles.css, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
 | Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, MySQL data layer). Build: `npm run build`; run: `npm start` |
 | Data storage | Server mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on the server (MySQL 8 reachable by `DATABASE_URL`); Local mode: browser `localStorage` (session in `sessionStorage`) |
 | Deployment | Self-hosted VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix D) |
@@ -36,7 +36,7 @@
 
 ### 1.1 Purpose
 
-This document specifies the complete software requirements of the Cricket Tournament & Live Scoring web application. It describes what the system does, who may do what, the configurable cricket rules it enforces, the data it stores, and the quality constraints it satisfies. It serves as the reference for users (tournament organizers, scorers, spectators), maintainers, and future enhancement work.
+This document specifies the complete software requirements of CricMan, the cricket tournament & live scoring web application. It describes what the system does, who may do what, the configurable cricket rules it enforces, the data it stores, and the quality constraints it satisfies. It serves as the reference for users (tournament organizers, scorers, spectators), maintainers, and future enhancement work.
 
 ### 1.2 Scope
 

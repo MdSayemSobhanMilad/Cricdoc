@@ -600,7 +600,8 @@
       .sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); }).slice(0, 6);
     var ongoing = tournaments.filter(function (t) { return t.status === 'ongoing' || t.status === 'draft'; });
 
-    var html = '<h1>Cricket tournaments &amp; live scoring</h1>' +
+    var html = '<div class="brand-hero"><img class="logo-img logo-img-hero" src="logo.svg" alt="CricMan logo" width="72" height="72">' +
+      '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
       '<p class="muted">Watch live matches, browse fixtures and points tables — no account needed. ' +
       (u ? 'You are logged in as <strong>' + esc(u.displayName) + '</strong>.' : 'Log in to create tournaments and score matches.') + '</p>' +
       (u ? '<div class="row" style="margin-bottom:1rem"><a class="btn btn-primary" href="#/tournament/new">+ New tournament</a>' +
@@ -2481,7 +2482,9 @@
   /* ---------- Auth / dashboard ---------- */
   function viewLogin(app) {
     if (user()) { navigate('#/dashboard'); return; }
-    app.innerHTML = '<h1>Login</h1><div class="card" style="max-width:440px"><form id="login-form">' +
+    app.innerHTML = '<div class="brand-hero brand-hero-center"><img class="logo-img logo-img-hero" src="logo.svg" alt="CricMan logo" width="72" height="72">' +
+      '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
+      '<div class="card login-card"><h2 class="login-title">Login</h2><form id="login-form">' +
       '<label for="li-user">Username</label><input type="text" id="li-user" autocomplete="username" required>' +
       '<label for="li-pass">Password</label><input type="password" id="li-pass" autocomplete="current-password" required>' +
       '<button class="btn btn-primary" type="submit" style="margin-top:1rem;width:100%">Login</button></form>' +
