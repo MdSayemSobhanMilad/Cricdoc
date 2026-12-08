@@ -25,13 +25,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /* Demo mode: CRICKET_DB=memory keeps all data in RAM (lost on
- * restart). Production uses DATABASE_URL (PostgreSQL). */
+ * restart). Production uses DATABASE_URL (MySQL). */
 if (process.env.CRICKET_DB === 'memory' && !globalThis.__cricdocMemoryDb) {
   globalThis.__cricdocMemoryDb = Db.createMemoryDb();
   Db.setDbForTests(globalThis.__cricdocMemoryDb);
   console.warn('[cricdoc] WARNING: CRICKET_DB=memory — demo mode. ' +
     'All data is kept in RAM and is LOST when the server restarts. ' +
-    'Set DATABASE_URL (PostgreSQL) for real use.');
+    'Set DATABASE_URL (MySQL) for real use.');
 }
 
 function apiRoute(segments) {

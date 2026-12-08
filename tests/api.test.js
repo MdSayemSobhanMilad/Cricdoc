@@ -444,46 +444,47 @@ function scoreData(matchId, balls) {
   r = await call(H.changes, { query: { since: '0' } });
   check('handler changes since=0 -> 200', r.status === 200 && r.json.ok === true);
 
-  section('Neon SQL watermark binding (fake sql)');
+  section('MySQL SQL watermark binding (fake pool)');
   var sqlCalls = [];
-  function fakeSql(strings) {
-    var vals = Array.prototype.slice.call(arguments, 1);
-    var text = strings.join('?');
-    sqlCalls.push({ text: text, vals: vals });
-    if (text.indexOf('to_regclass') !== -1) return Promise.resolve([{ t: 'meta' }]);
-    return Promise.resolve([]);
-  }
-  var ndb = Db.createNeonDb(fakeSql);
+  var fakePool = {
+    query: function (text, vals) {
+      sqlCalls.push({ text: text, vals: vals || [] });
+      if (text.indexOf('information_schema') !== -1) return Promise.resolve([[{ c: 1 }], []]);
+      if (/^\s*(INSERT|UPDATE|DELETE)/i.test(text)) return Promise.resolve([{ affectedRows: 1 }, []]);
+      return Promise.resolve([[], []]);
+    }
+  };
+  var ndb = Db.createMysqlDb(fakePool);
   await ndb.listTournamentsSince('0');
   var lastCall = sqlCalls[sqlCalls.length - 1];
-  check('Neon listTournamentsSince binds epoch ISO + cast for since=0',
-    lastCall.vals[0] === '1970-01-01T00:00:00.000Z' && lastCall.text.indexOf('::timestamptz') !== -1);
+  check('MySQL listTournamentsSince binds epoch ISO for since=0',
+    lastCall.vals[0] === '1970-01-01T00:00:00.000Z' && lastCall.text.indexOf('?') !== -1);
   await ndb.listMatchesSince('garbage');
   lastCall = sqlCalls[sqlCalls.length - 1];
-  check('Neon listMatchesSince binds epoch ISO for garbage',
+  check('MySQL listMatchesSince binds epoch ISO for garbage',
     lastCall.vals[0] === '1970-01-01T00:00:00.000Z');
   sqlCalls.length = 0;
   await ndb.listScoreChangesSince(0);
-  check('Neon listScoreChangesSince binds epoch ISO on all 3 queries',
+  check('MySQL listScoreChangesSince binds epoch ISO on all 3 queries',
     sqlCalls.length === 3 && sqlCalls.every(function (c) { return c.vals[0] === '1970-01-01T00:00:00.000Z'; }));
   await ndb.listTombstonesSince('2026-12-07T05:00:00+06:00');
   lastCall = sqlCalls[sqlCalls.length - 1];
-  check('Neon listTombstonesSince canonicalizes offset ISO',
+  check('MySQL listTombstonesSince canonicalizes offset ISO',
     lastCall.vals[0] === '2026-12-06T23:00:00.000Z');
   await ndb.listActivitySince(undefined);
   lastCall = sqlCalls[sqlCalls.length - 1];
-  check('Neon listActivitySince binds epoch ISO when missing',
+  check('MySQL listActivitySince binds epoch ISO when missing',
     lastCall.vals[0] === '1970-01-01T00:00:00.000Z');
   sqlCalls.length = 0;
   await ndb.putTournament({ id: 't_sql', ownerId: 'u1' }, '0');
-  lastCall = sqlCalls[sqlCalls.length - 1];
-  check('Neon putTournament never binds raw 0 as timestamptz',
-    lastCall.vals[3] !== '0' && !isNaN(Date.parse(lastCall.vals[3])) && lastCall.text.indexOf('::timestamptz') !== -1);
+  var putCall = sqlCalls.filter(function (c) { return c.text.indexOf('INSERT INTO tournaments') !== -1; })[0];
+  check('MySQL putTournament never binds raw 0 as timestamp',
+    !!putCall && putCall.vals[3] !== '0' && !isNaN(Date.parse(putCall.vals[3])));
   sqlCalls.length = 0;
   var sqlScoreRes = await ndb.putScore('m_sql', { matchId: 'm_sql' }, 'not-a-number', null, 'garbage');
   var insertCall = sqlCalls.filter(function (c) { return c.text.indexOf('INSERT INTO scores') !== -1; })[0];
-  check('Neon putScore sanitizes version + stamp params',
-    !!insertCall && insertCall.vals[3] !== 'garbage' && !isNaN(Date.parse(insertCall.vals[3])) && sqlScoreRes.ok === false);
+  check('MySQL putScore sanitizes version + stamp params',
+    !!insertCall && insertCall.vals[3] !== 'garbage' && !isNaN(Date.parse(insertCall.vals[3])) && sqlScoreRes.ok === true && sqlScoreRes.version === 1);
 
   section('Grouped entry cleanup paths');
   r = await entryCall(entrySingle, 'GET', '/api/export?tournamentId=t_disp', { action: 'export' }, { headers: dAuth });

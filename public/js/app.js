@@ -67,7 +67,7 @@
     var foot = $('#footer-note');
     if (foot) {
       foot.textContent = Backend.isCloud()
-        ? 'Cloud mode — data is saved on the server (Vercel + Neon Postgres) and shared by every device. Public visitors can watch live and completed matches without an account.'
+        ? 'Cloud mode — data is saved on the server (MySQL database) and shared by every device. Public visitors can watch live and completed matches without an account.'
         : Backend.isUnsetup()
           ? 'Cloud database detected but not set up yet — see the setup instructions above.'
           : 'Local mode — data is stored in this browser only (localStorage). Use Export/Import to back up or move devices. Public visitors can watch live and completed matches without an account.';
@@ -461,7 +461,7 @@
   function viewCloudUnsetup(app) {
     app.innerHTML = '<h1>Cloud setup needed</h1><div class="card">' +
       '<p>The cloud database is connected but has not been initialized yet. One-time setup:</p>' +
-      '<ol><li>In Vercel, make sure the <strong>Neon Serverless Postgres</strong> storage is connected (Project → Storage → Marketplace) and env vars <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set, then redeploy.</li>' +
+      '<ol><li>Make sure the <strong>MySQL</strong> database is reachable and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set (see DEPLOYMENT.md), then restart/redeploy the app.</li>' +
       '<li>Visit <code>/api/setup?token=YOUR_SETUP_TOKEN</code> once in your browser — it creates the tables and the admin account.</li>' +
       '<li>Come back here and log in as <strong>admin / admin123</strong>, then change the password.</li></ol>' +
       '<div class="row"><button class="btn btn-primary" id="btn-retry-setup">Retry</button></div>' +

@@ -1,6 +1,6 @@
 # Cricket Tournament & Live Scoring
 
-**Version:** v9.0.0 (Next.js — VPS deployment with self-hosted PostgreSQL, see DEPLOYMENT.md; SRS v2.0.7)
+**Version:** v9.0.0 (Next.js + MySQL — VPS deployment with self-hosted MySQL, see DEPLOYMENT.md; SRS v2.0.7)
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -11,9 +11,9 @@ with `npm start`. The app runs in **two modes**, auto-detected at
 load (the footer badge shows which one you are in):
 
 - **☁ Cloud mode (recommended for real tournaments):** the app runs
-  on a server — **your own VPS** (Node.js + PostgreSQL + Apache, see
+  on a server — **your own VPS** (Node.js + MySQL + Apache, see
   **Deployment** below) or **Vercel** — with data saved server-side
-  in PostgreSQL. Every browser and phone sees the same live data —
+  in MySQL. Every browser and phone sees the same live data —
   scorers score from their own devices, spectators watch from
   anywhere, and co-owners/co-organizers work from their own
   phones. Real server-side logins (bcrypt passwords + JWT sessions) and
@@ -28,7 +28,7 @@ Two ways to put this app online with shared, multi-device live data:
 
 1. **Your own VPS (recommended)** — follow the full step-by-step
    guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 20,
-   **PostgreSQL** (this app uses PostgreSQL, not MySQL) and Apache
+   **MySQL** and Apache
    on the server, create the database, clone this repo to
    `/var/www/cricdoc`, `npm install`, create your `.env` file
    (below), compile with **`npm run build`**, run the app under
@@ -45,8 +45,8 @@ The server reads its settings from a file named `.env` in the project
 folder. The repo ships a template, `.env.example` — copy it to `.env`
 (`cp .env.example .env`) and fill in your own values:
 
-- `DATABASE_URL` — your VPS PostgreSQL connection string, e.g.
-  `postgresql://cricdoc:your-db-password@localhost:5432/cricdoc`
+- `DATABASE_URL` — your VPS MySQL connection string, e.g.
+  `mysql://cricdoc:your-db-password@localhost:3306/cricdoc`
   (the database you create in DEPLOYMENT.md Step 3).
 - `JWT_SECRET` — a long random string that signs login tokens.
   Generate one with `openssl rand -hex 32`.
@@ -67,9 +67,11 @@ One-time setup, about five minutes:
    import this GitHub repository. Framework preset: **Next.js** (detected
    automatically). Root directory: the repo root. Vercel runs
    `npm run build` and serves the Next.js app — no extra configuration.
-2. **Add the database:** in the project, *Storage → Marketplace → Neon
-   Serverless Postgres* → free plan → **Connect** to the project. This
-   provisions Postgres and injects `DATABASE_URL` automatically.
+2. **Add the database:** create a MySQL 8 database with any hosted
+   MySQL provider (or point at your VPS MySQL if it accepts remote
+   connections), then add its connection string as the
+   `DATABASE_URL` environment variable in step 3:
+   `mysql://user:password@host:3306/database`.
 3. **Add two environment variables:** *Settings → Environment Variables*:
    - `JWT_SECRET` — a long random string (signs login tokens). Generate one:
      `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
@@ -101,20 +103,18 @@ ball within a few seconds. Two scorers can score the same match from
 different phones: score writes are version-checked, and a ball entered
 against a stale view is recomputed against the fresh state (or refused with
 a "refreshed — re-enter" message if the batters changed) — balls are never
-lost or double-counted. The Neon free tier pauses compute after ~5 minutes
-idle, so the first request after a quiet spell can take a second or two;
-during a match it stays warm. Cloud mode needs an internet connection.
+lost or double-counted. Cloud mode needs an internet connection.
 
 ## Self-hosting (your own VPS)
 
 Prefer your own server instead of Vercel? Run the Next.js app
 directly: `npm install`, create `.env`, `npm run build`, then
-`npm start` — backed by **PostgreSQL on the same machine**
-(standard `pg` driver). **[DEPLOYMENT.md](DEPLOYMENT.md)** is the
-full VPS walkthrough: Node.js 20 + PostgreSQL + Apache install,
+`npm start` — backed by **MySQL on the same machine**
+(`mysql2` driver). **[DEPLOYMENT.md](DEPLOYMENT.md)** is the
+full VPS walkthrough: Node.js 20 + MySQL + Apache install,
 database creation, `.env` file, `npm run build`, PM2 process
 manager, Apache virtual host with reverse proxy, Let's Encrypt
-HTTPS, daily `pg_dump` backups, and updates. A `CRICKET_DB=memory`
+HTTPS, daily `mysqldump` backups, and updates. A `CRICKET_DB=memory`
 demo mode (no database, data lost on restart) is included for
 quick trials.
 
@@ -447,7 +447,7 @@ app/page.js                 Placeholder root route (the '/' rewrite serves the S
 app/api/[...path]/route.js  Next.js API entry: adapts requests to lib/dispatch.js
 next.config.mjs             Next.js config ('/' → /index.html rewrite, external DB drivers)
 lib/dispatch.js             Shared API routing (params, 404/405, setup exemptions)
-lib/db.js                   PostgreSQL data layer (pg driver for VPS/self-hosted, Neon driver on Vercel, in-memory test double; JSONB, versions, tombstones, watermark hardening)
+lib/db.js                   MySQL data layer (mysql2 driver, in-memory test double; JSON columns, versions, tombstones, watermark hardening)
 lib/auth.js                 bcrypt passwords (legacy FNV upgrade), JWT sessions with dataset epoch
 lib/handlers.js             All endpoint logic; re-checks permissions via public/js/permissions.js
 lib/http.js                 Thin HTTP adapter (auth, body, not-setup guard)
@@ -495,11 +495,12 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all nine suites (255 tests): scoring (20), storage (36), stats (7),
+runs all nine suites (257 tests): scoring (20), storage (36), stats (7),
 scroll (5), pdf (7), the cloud API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
-backend session-race regressions (8), the PostgreSQL pg-driver
-shim/driver-selection tests (13), and the Next.js production-server
+backend session-race regressions (8), the MySQL data-layer tests
+(15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON
+mapping), and the Next.js production-server
 suite (12 — SPA serving, setup/login, score round-trip and stale-409
 against `next start`; run `npm run build` first).
 Individual suites: `node tests/<name>.test.js`.
@@ -560,13 +561,13 @@ permission/conflict guards, manually-ended innings reopening).
   export backups regularly. There is no sync between devices except manual
   export/import. Live cross-tab updates work within one browser; viewers on
   other devices will not see updates until data is exported/imported.
-  **Cloud mode** removes this limitation: data lives in PostgreSQL
-  (your VPS, or Neon on Vercel) and every device sees the same live
+  **Cloud mode** removes this limitation: data lives in MySQL
+  (your VPS, or a hosted MySQL on Vercel) and every device sees the same live
   state (polling ~5 s). Keep exporting backups before big changes
   anyway.
-- **Cloud mode needs internet and a server** (your VPS, or a
-  Vercel + Neon account). On a VPS everything runs on your machine
-  with no third-party limits; daily `pg_dump` backups are covered
+- **Cloud mode needs internet and a server** (your VPS, or
+  Vercel + a hosted MySQL). On a VPS everything runs on your machine
+  with no third-party limits; daily `mysqldump` backups are covered
   in DEPLOYMENT.md. If the network drops mid-match, scoring pauses
   until it returns — keep the paper scoresheet as backup for
   important matches.

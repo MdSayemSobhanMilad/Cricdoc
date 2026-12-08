@@ -86,7 +86,7 @@
   // Every request captures the token it was SENT with. Auth-loss
   // signals (401, authenticated:false) are only honored when that
   // sent token is still the current token: a slow public response
-  // (sent before login, e.g. during a Neon cold start) must never
+  // (sent before login, e.g. during a server cold start) must never
   // kill a session that was established after it was sent.
   function api(path, opts) {
     opts = opts || {};

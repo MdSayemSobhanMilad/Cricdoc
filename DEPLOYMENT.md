@@ -3,8 +3,7 @@
 This guide deploys the Cricket Tournament & Live Scoring app on your
 own **VPS** (Ubuntu 22.04 or 24.04), the classic way:
 
-- **PostgreSQL** installed on the server holds all the data
-  (this app uses PostgreSQL — not MySQL).
+- **MySQL** installed on the server holds all the data.
 - **Node.js** runs the app itself — Cricdoc is a **Next.js** app:
   you compile it once with `npm run build`, then `npm start`
   serves it on port 3000, kept alive by **PM2**.
@@ -51,41 +50,35 @@ node -v   # should print v20.x
 npm -v
 ```
 
-## Step 3 — Install PostgreSQL and create the database
+## Step 3 — Install MySQL and create the database
 
 ```bash
-apt install -y postgresql
-systemctl status postgresql   # should say "active (running)"
+apt install -y mysql-server
+systemctl status mysql   # should say "active (running)"
 ```
 
-Create the database and its user. Open the PostgreSQL shell:
+Run the MySQL security setup once (it asks a few questions —
+set a root password and accept the defaults for the rest):
 
 ```bash
-sudo -u postgres psql
+sudo mysql_secure_installation
 ```
 
-Then run these SQL commands (choose a strong password — you will
-put it in the `.env` file in Step 6):
+Create the database and its user (choose a strong password — you
+will put it in the `.env` file in Step 6):
 
-```sql
-CREATE DATABASE cricdoc;
-CREATE USER cricdoc WITH PASSWORD 'your-db-password';
-GRANT ALL PRIVILEGES ON DATABASE cricdoc TO cricdoc;
-\c cricdoc
-GRANT ALL ON SCHEMA public TO cricdoc;
-\q
+```bash
+sudo mysql -e "CREATE DATABASE cricdoc CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER 'cricdoc'@'localhost' IDENTIFIED BY 'your-db-password'; GRANT ALL PRIVILEGES ON cricdoc.* TO 'cricdoc'@'localhost'; FLUSH PRIVILEGES;"
 ```
-
-(The `GRANT ALL ON SCHEMA public` line matters on PostgreSQL 15+,
-where the app user otherwise cannot create tables.)
 
 Verify the app user can connect:
 
 ```bash
-psql "postgresql://cricdoc:your-db-password@localhost:5432/cricdoc" -c "select 1"
+mysql -u cricdoc -p -e "SELECT 1;"
 ```
 
-You should see a small table with `1` in it.
+Type the password when asked. You should see a small table with
+`1` in it.
 
 ## Step 4 — Install Apache and Git
 
@@ -139,7 +132,7 @@ folder. Create it step by step:
    values will differ):
 
    ```
-   DATABASE_URL=postgresql://cricdoc:your-db-password@localhost:5432/cricdoc
+   DATABASE_URL=mysql://cricdoc:your-db-password@localhost:3306/cricdoc
    JWT_SECRET=paste-the-first-random-string-here
    SETUP_TOKEN=paste-the-second-random-string-here
    PORT=3000
@@ -147,9 +140,9 @@ folder. Create it step by step:
 
    Where each value comes from:
 
-   - `DATABASE_URL` — the PostgreSQL database from Step 3:
+   - `DATABASE_URL` — the MySQL database from Step 3: `mysql://` +
      user `cricdoc`, your database password, host `localhost`,
-     port `5432`, database `cricdoc`.
+     port `3306`, database `cricdoc`.
    - `JWT_SECRET` — a long random string; it signs login tokens.
      Use one of the `openssl rand -hex 32` outputs.
    - `SETUP_TOKEN` — another random string; it guards the one-time
@@ -301,7 +294,7 @@ certbot renew --dry-run
 
 Your tournament site is live. Scorers score from their phones,
 spectators watch the same live scores from anywhere — all data in
-your own PostgreSQL database.
+your own MySQL database.
 
 ## Step 12 — Backups
 
@@ -316,13 +309,13 @@ crontab -e
 Add this line (runs daily at 02:30, keeps 7 days):
 
 ```
-30 2 * * * PGPASSWORD='your-db-password' pg_dump -h localhost -U cricdoc cricdoc | gzip > /var/backups/cricdoc/cricdoc-$(date +\%F).sql.gz && find /var/backups/cricdoc -name '*.sql.gz' -mtime +7 -delete
+30 2 * * * mysqldump -u cricdoc -p'your-db-password' cricdoc | gzip > /var/backups/cricdoc/cricdoc-$(date +\%F).sql.gz && find /var/backups/cricdoc -name '*.sql.gz' -mtime +7 -delete
 ```
 
 Restore a backup when needed:
 
 ```bash
-gunzip -c /var/backups/cricdoc/cricdoc-YYYY-MM-DD.sql.gz | psql "postgresql://cricdoc:your-db-password@localhost:5432/cricdoc"
+gunzip -c /var/backups/cricdoc/cricdoc-YYYY-MM-DD.sql.gz | mysql -u cricdoc -p cricdoc
 ```
 
 **App-level backup:** Admin → Data → *Export full dataset JSON*
@@ -359,10 +352,16 @@ Your `.env` file and database are untouched by updates.
 - **App log shows `DATABASE_URL is not set`** — the `.env` file is
   missing or in the wrong folder. It must sit in the project root
   (`/var/www/cricdoc/.env`), then `pm2 restart cricdoc`.
-- **App log shows a database connection error** — PostgreSQL is
-  down or the password is wrong. Check
-  `systemctl status postgresql`, then re-run the Step 3 verify
-  command with the exact password from `.env`.
+- **App log shows a database connection error** — MySQL is down
+  or the password is wrong. Check `systemctl status mysql`, then
+  re-run the Step 3 verify command with the exact password from
+  `.env`.
+- **`Access denied for user 'cricdoc'@'localhost'`** — the MySQL
+  user or password does not match `.env`. Re-run the Step 3
+  `CREATE USER` / `GRANT` commands with the password from `.env`
+  (or fix `.env` to match), then `pm2 restart cricdoc`.
+- **`Unknown database 'cricdoc'`** — the database was not created.
+  Re-run the Step 3 `CREATE DATABASE` command.
 - **`EADDRINUSE` / port already in use** — something else is on
   port 3000 (often an old `npm start` from Step 7). Stop it,
   or change `PORT` in `.env` **and** the `ProxyPass` port in the
@@ -379,7 +378,7 @@ Your `.env` file and database are untouched by updates.
 
 ## Good to know
 
-- The same `DATABASE_URL` format works with any PostgreSQL 13+
+- The same `DATABASE_URL` format works with any MySQL 8+
   server — the app only needs the connection string.
 - For a quick no-database trial, `CRICKET_DB=memory npm start`
   runs a demo whose data is lost on restart. Never use it for a

@@ -1,1 +1,20 @@
-{"dependencies":{"@neondatabase/serverless":"^1.0.1","bcryptjs":"^2.4.3","jsonwebtoken":"^9.0.2","next":"^15.3.0","pg":"^8.13.1","react":"^19.0.0","react-dom":"^19.0.0"},"description":"Cricdoc — cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with PostgreSQL, Apache and PM2.","name":"cricdoc","private":true,"scripts":{"build":"next build","dev":"next dev","start":"next start","test":"node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/pgdb.test.js && node tests/nextapi.test.js"},"version":"9.0.0"}
+{
+ "dependencies": {
+  "bcryptjs": "^2.4.3",
+  "jsonwebtoken": "^9.0.2",
+  "mysql2": "^3.11.0",
+  "next": "^15.3.0",
+  "react": "^19.0.0",
+  "react-dom": "^19.0.0"
+ },
+ "description": "Cricdoc \u2014 cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with MySQL, Apache and PM2.",
+ "name": "cricdoc",
+ "private": true,
+ "scripts": {
+  "build": "next build",
+  "dev": "next dev",
+  "start": "next start",
+  "test": "node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/mysqldb.test.js && node tests/nextapi.test.js"
+ },
+ "version": "9.0.0"
+}
