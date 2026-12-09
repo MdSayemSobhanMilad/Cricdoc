@@ -1,12 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="navy">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CricMan — Cricket Tournament &amp; Live Scoring</title>
 <meta name="description" content="CricMan — cricket tournament management and live ball-by-ball scoring. Server mode shares live data across every device; local mode runs entirely in your browser.">
-<meta name="theme-color" content="#0B132B">
-<script>(function(){try{var t=localStorage.getItem('cricman_theme');if(t!=='dark'&&t!=='green'&&t!=='navy'&&t!=='professional')t='navy';document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='navy';}})();</script>
+<meta name="theme-color" content="#1E40AF">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -17,12 +16,6 @@
   <div class="header-inner">
     <a class="logo" href="#/"><img class="logo-img" src="logo.svg" alt="CricMan logo" width="36" height="36"><span class="wordmark">CricMan</span></a>
     <nav class="main-nav" id="main-nav" aria-label="Main"></nav>
-    <div class="theme-picker" role="group" aria-label="Theme">
-      <button type="button" class="theme-btn" data-theme-choice="navy" aria-pressed="true"><span class="theme-swatch swatch-navy" aria-hidden="true"></span>Navy</button>
-      <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Dark</button>
-      <button type="button" class="theme-btn" data-theme-choice="green" aria-pressed="false"><span class="theme-swatch swatch-green" aria-hidden="true"></span>Green</button>
-      <button type="button" class="theme-btn" data-theme-choice="professional" aria-pressed="false"><span class="theme-swatch swatch-professional" aria-hidden="true"></span>Professional</button>
-    </div>
   </div>
 </header>
 <main class="container" id="app" aria-live="polite"></main>
@@ -46,7 +39,6 @@
 <script src="js/pdf.js"></script>
 <script src="js/config.js"></script>
 <script src="js/backend.js"></script>
-<script src="js/theme.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

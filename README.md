@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.5.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.4.0). Requires Node.js ≥22.
+**Version:** v9.7.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.6.0). Requires Node.js ≥22.
+
+**What's new in v9.7.0:** The **Professional** theme is now the app's only theme. The Navy/Dark/Green themes and the header theme picker are removed — every screen, chart and printed scorecard uses the Professional look, and the navbar is now a professional blue (`#1E40AF`, lighter than the previous ink header) with white text. The Professional logo is the standard logo everywhere. If your browser still has an old theme choice stored, it is simply ignored; no data or settings change.
 
 **What's new in v9.6.0:** A fourth theme, **Professional**, for a restrained corporate look: ink/slate text on white and light-gray surfaces, hairline borders, a single royal-blue accent, squarer corners, flat cards with subtle shadows, small uppercase section labels, zebra-striped scorecard tables, and tabular numerals so scores and figures align like a pro stats site. The Manhattan/worm charts and the logo have matching Professional variants, and the header is slimmer. Pick it from the header theme picker; Navy stays the default and the other themes are unchanged.
 
@@ -12,7 +14,7 @@
 
 ![CricMan logo](public/logo.svg)
 
-CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green — see Themes below); v9.6.0 adds a fourth, Professional. Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
+CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green); v9.6.0 adds a fourth, Professional; v9.7.0 makes Professional the only theme (see Appearance below). Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -126,29 +128,22 @@ matches arranged without a tournament) are public too and appear on the
 home page labelled "Standalone". Write actions are hidden for
 visitors; a **Login** button is in the header.
 
-## Themes
+## Appearance
 
-The header has a theme picker with four themes:
-
-- **Navy** (default) — the classic light UI: navy `#0B132B`, slate
-  `#3A506B`, cream `#F0EFE0`.
-- **Dark** — a dark mode built on the same navy palette: deep-navy
-  surfaces, cream text, lightened slate accents.
-- **Green** — greens `#2A7C13`, `#467235`, and sage `#A1BC98` on a
-  pale sage-tinted background.
-- **Professional** — a restrained corporate look: ink `#0F172A` and
-  slate text on white/light-gray surfaces, hairline borders, one
-  royal-blue `#1D4ED8` accent, squarer corners, zebra-striped
-  tables, tabular numerals, and a slimmer dark header.
-
-Pick one and the whole app (including the logo) switches instantly.
-Your choice is remembered in this browser (`cricman_theme` in
-localStorage) and applied before the page paints, so there is no
-flash of the wrong theme on reload. With nothing stored the app
-opens in Navy — it deliberately does not follow the operating
-system's dark/light setting. The theme is per browser/device and
-works the same for public visitors and logged-in users. Printed
-scorecards and PDF downloads always use the light Navy styling.
+CricMan has one look: the **Professional** theme — a restrained
+corporate style with ink `#0F172A` and slate text on white and
+light-gray surfaces, hairline borders, one royal-blue `#1D4ED8`
+accent, squarer corners, flat cards, small uppercase section
+labels, zebra-striped scorecard tables, and tabular numerals so
+scores and figures align like a pro stats site. The navbar is a
+professional blue (`#1E40AF`) with white text, and the Manhattan
+and worm charts use matching blue/teal series colors. There is no
+theme picker and nothing to configure: the same look applies to
+every view, for public visitors and logged-in users alike, in
+local and server modes, and printed scorecards and PDF downloads
+use the same light styling. (Earlier versions offered Navy, Dark
+and Green themes; they were removed in v9.7.0. A theme choice
+stored by an older version is ignored.)
 
 ## What each role can do
 
@@ -438,9 +433,8 @@ lib/auth.js                 bcrypt passwords (legacy FNV upgrade), JWT sessions 
 lib/handlers.js             All endpoint logic; re-checks permissions via public/js/permissions.js
 lib/http.js                 Thin HTTP adapter (auth, body, not-setup guard)
 public/index.html           Hash-routed SPA shell (loads CSS/JS relatively)
-public/css/styles.css       Mobile-first styles + print scorecard styles; four themes (Navy/Dark/Green/Professional) via CSS custom properties
-public/logo.svg             CricMan logo (Navy theme); logo-dark.svg / logo-green.svg are the Dark/Green variants
-public/js/theme.js          Theme switcher: Navy/Dark/Green picker, persistence, logo swap (pure helpers, Node-testable)
+public/css/styles.css       Mobile-first styles + print scorecard styles; single Professional theme via CSS custom properties (blue navbar #1E40AF)
+public/logo.svg             CricMan logo (Professional mark, used everywhere)
 public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)
 public/js/points.js         Points table + NRR (pure, Node-testable)
 public/js/settings.js       Settings inheritance Global → Tournament → Match
@@ -483,9 +477,10 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all eleven suites (282 tests): scoring (20), storage (36), stats (7),
+runs all twelve suites (296 tests): scoring (20), storage (36), stats (7),
 superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
-scroll (5), pdf (7), theme (10 — theme resolution and logo mapping), the server API (147, including route-dispatch
+charts (12 — Manhattan/worm derivation and SVG), scroll (5), pdf (7),
+theme (12 — single Professional theme: no picker, blue navbar, logo, contrast), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests
 (15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON

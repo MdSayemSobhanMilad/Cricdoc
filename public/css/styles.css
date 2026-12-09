@@ -1,124 +1,21 @@
 /* styles.css — CricMan. Mobile-first, plain CSS.
-   Four themes via CSS custom properties (tokens):
-     navy  (default) — navy #0B132B, slate #3A506B, cream #F0EFE0
-     dark            — deep-navy dark mode built on the navy palette
-     green           — greens #2A7C13, #467235, #A1BC98
-     professional    — restrained corporate slate/ink with a royal-blue
-                       accent, tighter radii, tabular numerals
-   Component rules use var() only; every color lives in a token block.
-   Structural tokens (radius, font, numeral style, zebra) default to
-   the original look; the professional theme overrides them.
-   The active theme is set as data-theme on <html> (see js/theme.js).
-   Print styles at the bottom force the light navy tokens. */
+   Single Professional theme (since v9.7.0): restrained corporate
+   ink/slate text on white and light-gray surfaces, hairline borders,
+   one royal-blue accent, and a blue navbar (#1E40AF). Squarer
+   corners, flat cards, small uppercase section labels, zebra-striped
+   scorecard tables and tabular numerals so scores align like a pro
+   stats site. Component rules use var() only; every color lives in
+   the token block below. Print styles at the bottom keep the same
+   light professional look. */
 * { box-sizing: border-box; }
 
-/* Shared tokens (theme-independent defaults = the original look) */
+/* Design tokens — the Professional theme (the app's only theme) */
 :root {
-  --radius: 12px; --radius-sm: 9px; --radius-lg: 16px;
-  --btn-radius: 9px; --btn-sm-radius: 7px; --btn-nav-radius: 8px; --input-radius: 9px;
-  --badge-radius: 999px; --chip-radius: 999px; --pill-radius: 999px;
-  --score-btn-radius: 14px; --extra-btn-radius: 11px; --toast-radius: 10px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --num-variant: normal; --heading-spacing: normal; --label-spacing: .03em;
-  --table-zebra: transparent;
-  --swatch-navy: linear-gradient(135deg, #0B132B 0 40%, #3A506B 40% 70%, #F0EFE0 70%);
-  --swatch-dark: linear-gradient(135deg, #070F22 0 40%, #16233F 40% 70%, #7FA3C7 70%);
-  --swatch-green: linear-gradient(135deg, #2A7C13 0 40%, #467235 40% 70%, #A1BC98 70%);
-  --swatch-professional: linear-gradient(135deg, #0F172A 0 40%, #1D4ED8 40% 70%, #E2E8F0 70%);
-}
-
-/* Theme 1 — Navy (default, the original light UI) */
-:root, html[data-theme="navy"] {
-  color-scheme: light;
-  --bg: #F0EFE0; --card: #ffffff; --surface-alt: #F7F6EC;
-  --ink: #0B132B; --muted: #546A84; --link: #0B132B;
-  --header-bg: #0B132B; --header-text: #F0EFE0; --header-chip: rgba(255,255,255,.16);
-  --header-btn-bg: #F0EFE0; --header-btn-text: #0B132B; --header-btn-hover: #ffffff;
-  --brand: #3A506B; --brand-hover: #0B132B; --on-brand: #F0EFE0;
-  --line: #D8DCE2; --btn-bg: #ffffff; --btn-hover-line: #AEBCCB;
-  --danger: #0B132B; --danger-line: #B9C4D1;
-  --input-bg: #ffffff; --focus: #3A506B; --focus-ring: rgba(58,80,107,.22);
-  --th-bg: #E8E9DC; --striker-bg: #ECEAD3;
-  --banner-bg: #DFE6EC; --banner-line: #B9C4D1;
-  --chip-bg: #E4E6DA; --chip-boundary-bg: #CBD6E1; --chip-boundary-text: #0B132B;
-  --live-bg: #0B132B; --live-text: #F0EFE0; --live-dot: #F0EFE0;
-  --score-boundary-bg: #DDE5EC; --score-boundary-line: #3A506B; --score-boundary-text: #0B132B;
-  --backdrop: rgba(11,19,43,.5);
-  --toast-bg: #0B132B; --toast-text: #F0EFE0; --toast-error-bg: #3A506B; --toast-error-text: #F0EFE0;
-  --shadow: 0 1px 4px rgba(11,19,43,.10); --toast-shadow: 0 4px 16px rgba(11,19,43,.25);
-  --badge-bg: #E3E6DB; --badge-text: #24344D;
-  --badge-ongoing-bg: #DDE5EC; --badge-draft-bg: #E9E7D2; --badge-draft-text: #3A506B;
-  --badge-completed-bg: #E1E6EC; --badge-archived-bg: #E6E6DC; --badge-archived-text: #546A84;
-  --badge-src-global-bg: #E3E6DB; --badge-src-tournament-bg: #DDE5EC;
-  --badge-src-match-bg: #E9E7D2; --badge-src-default-bg: #EDEDE3; --badge-src-default-text: #546A84;
-  --picker-bg: rgba(255,255,255,.10); --picker-text: #F0EFE0;
-  --picker-active-bg: #F0EFE0; --picker-active-text: #0B132B; --picker-line: rgba(240,239,224,.35);
-}
-
-/* Theme 2 — Dark (deep navy surfaces, cream text, lightened slate accents) */
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0B132B; --card: #16233F; --surface-alt: #1B2A4A;
-  --ink: #F0EFE0; --muted: #A9BED4; --link: #A9C6E4;
-  --header-bg: #070F22; --header-text: #F0EFE0; --header-chip: rgba(240,239,224,.16);
-  --header-btn-bg: #F0EFE0; --header-btn-text: #0B132B; --header-btn-hover: #ffffff;
-  --brand: #7FA3C7; --brand-hover: #A9C6E4; --on-brand: #0B132B;
-  --line: #2E425F; --btn-bg: #1B2A4A; --btn-hover-line: #5B7CA3;
-  --danger: #F0EFE0; --danger-line: #5B7CA3;
-  --input-bg: #0F1B33; --focus: #7FA3C7; --focus-ring: rgba(127,163,199,.35);
-  --th-bg: #1B2A4A; --striker-bg: #24344D;
-  --banner-bg: #1B2A4A; --banner-line: #3A506B;
-  --chip-bg: #24344D; --chip-boundary-bg: #3A506B; --chip-boundary-text: #F0EFE0;
-  --live-bg: #F0EFE0; --live-text: #0B132B; --live-dot: #0B132B;
-  --score-boundary-bg: #2E4A6B; --score-boundary-line: #7FA3C7; --score-boundary-text: #F0EFE0;
-  --backdrop: rgba(3,7,17,.72);
-  --toast-bg: #F0EFE0; --toast-text: #0B132B; --toast-error-bg: #7FA3C7; --toast-error-text: #0B132B;
-  --shadow: 0 1px 4px rgba(0,0,0,.45); --toast-shadow: 0 4px 16px rgba(0,0,0,.5);
-  --badge-bg: #24344D; --badge-text: #F0EFE0;
-  --badge-ongoing-bg: #2E4A6B; --badge-draft-bg: #2C3E55; --badge-draft-text: #D8E4F0;
-  --badge-completed-bg: #24344D; --badge-archived-bg: #1B2A4A; --badge-archived-text: #A9BED4;
-  --badge-src-global-bg: #24344D; --badge-src-tournament-bg: #2E4A6B;
-  --badge-src-match-bg: #2C3E55; --badge-src-default-bg: #1B2A4A; --badge-src-default-text: #A9BED4;
-  --picker-bg: rgba(255,255,255,.10); --picker-text: #F0EFE0;
-  --picker-active-bg: #F0EFE0; --picker-active-text: #0B132B; --picker-line: rgba(240,239,224,.35);
-}
-
-/* Theme 3 — Green (#2A7C13 primary, #467235 mid, #A1BC98 sage) */
-html[data-theme="green"] {
-  color-scheme: light;
-  --bg: #EFF4E9; --card: #ffffff; --surface-alt: #E4EDDA;
-  --ink: #1C3A10; --muted: #4A6440; --link: #2A7C13;
-  --header-bg: #2A7C13; --header-text: #FFFFFF; --header-chip: rgba(255,255,255,.18);
-  --header-btn-bg: #FFFFFF; --header-btn-text: #2A7C13; --header-btn-hover: #EFF4E9;
-  --brand: #467235; --brand-hover: #2A7C13; --on-brand: #FFFFFF;
-  --line: #C9D8BF; --btn-bg: #ffffff; --btn-hover-line: #8FAE82;
-  --danger: #1C3A10; --danger-line: #8FAE82;
-  --input-bg: #ffffff; --focus: #2A7C13; --focus-ring: rgba(42,124,19,.25);
-  --th-bg: #DFEAD2; --striker-bg: #E7F0D9;
-  --banner-bg: #DFEAD2; --banner-line: #A1BC98;
-  --chip-bg: #E4EDDA; --chip-boundary-bg: #C4D9B4; --chip-boundary-text: #1C3A10;
-  --live-bg: #2A7C13; --live-text: #FFFFFF; --live-dot: #FFFFFF;
-  --score-boundary-bg: #D9EAD0; --score-boundary-line: #467235; --score-boundary-text: #1C3A10;
-  --backdrop: rgba(28,58,16,.5);
-  --toast-bg: #1C3A10; --toast-text: #EFF4E9; --toast-error-bg: #467235; --toast-error-text: #FFFFFF;
-  --shadow: 0 1px 4px rgba(28,58,16,.12); --toast-shadow: 0 4px 16px rgba(28,58,16,.25);
-  --badge-bg: #E4EDDA; --badge-text: #24471A;
-  --badge-ongoing-bg: #D9EAD0; --badge-draft-bg: #EDF3DF; --badge-draft-text: #467235;
-  --badge-completed-bg: #E0EBD4; --badge-archived-bg: #E8EDE3; --badge-archived-text: #4A6440;
-  --badge-src-global-bg: #E4EDDA; --badge-src-tournament-bg: #D9EAD0;
-  --badge-src-match-bg: #EDF3DF; --badge-src-default-bg: #EDF2E6; --badge-src-default-text: #4A6440;
-  --picker-bg: rgba(255,255,255,.14); --picker-text: #FFFFFF;
-  --picker-active-bg: #FFFFFF; --picker-active-text: #2A7C13; --picker-line: rgba(255,255,255,.4);
-}
-
-/* Theme 4 — Professional (restrained corporate: ink/slate, white surfaces,
-   hairline borders, one royal-blue accent; tighter radii, tabular numerals) */
-html[data-theme="professional"] {
   color-scheme: light;
   --bg: #F8FAFC; --card: #FFFFFF; --surface-alt: #F1F5F9;
   --ink: #0F172A; --muted: #475569; --link: #1D4ED8;
-  --header-bg: #0F172A; --header-text: #F8FAFC; --header-chip: rgba(248,250,252,.14);
-  --header-btn-bg: #FFFFFF; --header-btn-text: #0F172A; --header-btn-hover: #E2E8F0;
+  --header-bg: #1E40AF; --header-text: #FFFFFF; --header-chip: rgba(255,255,255,.16);
+  --header-btn-bg: #FFFFFF; --header-btn-text: #1E40AF; --header-btn-hover: #DBEAFE;
   --brand: #1D4ED8; --brand-hover: #1E40AF; --on-brand: #FFFFFF;
   --line: #E2E8F0; --btn-bg: #FFFFFF; --btn-hover-line: #94A3B8;
   --danger: #B91C1C; --danger-line: #FCA5A5;
@@ -136,21 +33,16 @@ html[data-theme="professional"] {
   --badge-completed-bg: #DCFCE7; --badge-archived-bg: #F1F5F9; --badge-archived-text: #475569;
   --badge-src-global-bg: #F1F5F9; --badge-src-tournament-bg: #DBEAFE;
   --badge-src-match-bg: #FEF3C7; --badge-src-default-bg: #F8FAFC; --badge-src-default-text: #475569;
-  --picker-bg: rgba(255,255,255,.08); --picker-text: #F8FAFC;
-  --picker-active-bg: #FFFFFF; --picker-active-text: #0F172A; --picker-line: rgba(248,250,252,.3);
-  /* structural overrides: squarer, denser, tabular */
+  /* structure: squarer, denser, tabular */
   --radius: 8px; --radius-sm: 6px; --radius-lg: 10px;
   --btn-radius: 6px; --btn-sm-radius: 5px; --btn-nav-radius: 6px; --input-radius: 6px;
-  --badge-radius: 4px; --chip-radius: 6px;
+  --badge-radius: 4px; --chip-radius: 6px; --pill-radius: 999px;
   --score-btn-radius: 8px; --extra-btn-radius: 6px; --toast-radius: 6px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --num-variant: tabular-nums; --heading-spacing: -.01em; --label-spacing: .06em;
+  /* charts (Manhattan + worm; series 1 = innings 1, series 2 = innings 2) */
+  --chart-1: #1D4ED8; --chart-2: #0F766E; --chart-wicket: #B91C1C;
 }
-
-/* Chart tokens (Manhattan + worm; series 1 = innings 1, series 2 = innings 2) */
-:root, html[data-theme="navy"] { --chart-1: #3A506B; --chart-2: #B7791F; --chart-wicket: #B3261E; }
-html[data-theme="dark"] { --chart-1: #7FA3C7; --chart-2: #E3B341; --chart-wicket: #F2B8B5; }
-html[data-theme="green"] { --chart-1: #2A7C13; --chart-2: #B7791F; --chart-wicket: #B3261E; }
-html[data-theme="professional"] { --chart-1: #1D4ED8; --chart-2: #0F766E; --chart-wicket: #B91C1C; }
 
 html, body { margin: 0; padding: 0; }
 body { font-family: var(--font);
@@ -175,19 +67,6 @@ h3 { font-size: 1rem; margin: .9rem 0 .4rem; letter-spacing: var(--heading-spaci
 .user-chip { background: var(--header-chip); padding: .2rem .6rem; border-radius: var(--pill-radius); font-size: .85rem; }
 .btn-nav { background: var(--header-btn-bg); color: var(--header-btn-text); border: 0; border-radius: var(--btn-nav-radius); padding: .35rem .8rem; font-weight: 700; cursor: pointer; }
 .btn-nav:hover { background: var(--header-btn-hover); }
-
-/* Theme picker (header) */
-.theme-picker { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
-.theme-btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; padding: .45rem .65rem;
-  border: 1px solid var(--picker-line); background: var(--picker-bg); color: var(--picker-text);
-  border-radius: var(--pill-radius); font-size: .82rem; font-weight: 700; cursor: pointer; }
-.theme-btn[aria-pressed="true"] { background: var(--picker-active-bg); color: var(--picker-active-text); }
-.theme-btn:focus-visible { outline: 2px solid var(--header-text); outline-offset: 2px; }
-.theme-swatch { width: .85rem; height: .85rem; border-radius: 50%; border: 1px solid var(--picker-line); flex: none; }
-.swatch-navy { background: var(--swatch-navy); }
-.swatch-dark { background: var(--swatch-dark); }
-.swatch-green { background: var(--swatch-green); }
-.swatch-professional { background: var(--swatch-professional); }
 
 .container { max-width: 1080px; margin: 0 auto; padding: 1rem; }
 .site-footer { max-width: 1080px; margin: 2rem auto 0; padding: 1rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
@@ -325,75 +204,39 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .toast { background: var(--toast-bg); color: var(--toast-text); padding: .7rem 1rem; border-radius: var(--toast-radius); margin-top: .5rem; box-shadow: var(--toast-shadow); font-size: .92rem; }
 .toast-error { background: var(--toast-error-bg); color: var(--toast-error-text); }
 
-/* Professional theme refinements: slimmer header, denser layout,
-   small uppercase section labels, pro scorecard tables. Scoped to
-   data-theme="professional" so the other themes are untouched. */
-html[data-theme="professional"] .header-inner { padding: .45rem 1rem; }
-html[data-theme="professional"] .wordmark { font-weight: 700; letter-spacing: -.01em; }
-html[data-theme="professional"] .main-nav a { font-size: .88rem; font-weight: 500; }
-html[data-theme="professional"] .theme-btn { border-radius: 6px; font-weight: 600; }
-html[data-theme="professional"] .container { padding: .9rem 1rem; }
-html[data-theme="professional"] .card { padding: .9rem; margin-bottom: .85rem; }
-html[data-theme="professional"] h2 { font-size: .92rem; text-transform: uppercase; letter-spacing: .07em;
+/* Professional refinements: slimmer header, denser layout,
+   small uppercase section labels, pro scorecard tables. */
+.header-inner { padding: .45rem 1rem; }
+.wordmark { font-weight: 700; letter-spacing: -.01em; }
+.main-nav a { font-size: .88rem; font-weight: 500; }
+.container { padding: .9rem 1rem; }
+.card { padding: .9rem; margin-bottom: .85rem; }
+h2 { font-size: .92rem; text-transform: uppercase; letter-spacing: .07em;
   border-bottom: 1px solid var(--line); padding-bottom: .35rem; }
-html[data-theme="professional"] h3 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-html[data-theme="professional"] .card-danger h2, html[data-theme="professional"] .card-danger h3 { color: var(--danger); }
-html[data-theme="professional"] .login-title, html[data-theme="professional"] .brand-hero h1 { text-transform: none; letter-spacing: var(--heading-spacing); }
-html[data-theme="professional"] .score-head { font-size: 1.5rem; letter-spacing: -.02em; }
-html[data-theme="professional"] .result-banner { border-left: 3px solid var(--brand); }
-html[data-theme="professional"] th { font-size: .72rem; color: var(--muted); border-bottom: 2px solid var(--line); }
-html[data-theme="professional"] th, html[data-theme="professional"] td { padding: .38rem .5rem; }
-html[data-theme="professional"] .tabs a.active { box-shadow: inset 0 2px 0 var(--brand); }
-html[data-theme="professional"] .score-btn { border-width: 1.5px; font-weight: 700; }
-html[data-theme="professional"] .btn { font-weight: 600; }
-html[data-theme="professional"] .badge { letter-spacing: .02em; }
-html[data-theme="professional"] .logo-img-hero { border-radius: var(--radius); }
-html[data-theme="professional"] .charts-card h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+h3 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.card-danger h2, .card-danger h3 { color: var(--danger); }
+.login-title, .brand-hero h1 { text-transform: none; letter-spacing: var(--heading-spacing); }
+.score-head { font-size: 1.5rem; letter-spacing: -.02em; }
+.result-banner { border-left: 3px solid var(--brand); }
+th { font-size: .72rem; color: var(--muted); border-bottom: 2px solid var(--line); }
+th, td { padding: .38rem .5rem; }
+.tabs a.active { box-shadow: inset 0 2px 0 var(--brand); }
+.score-btn { border-width: 1.5px; font-weight: 700; }
+.btn { font-weight: 600; }
+.badge { letter-spacing: .02em; }
+.logo-img-hero { border-radius: var(--radius); }
+.charts-card h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
-/* Print: clean scorecard only — always the light navy tokens */
+/* Print: clean scorecard only — light professional styling */
 @media print {
-  :root, html[data-theme="navy"], html[data-theme="dark"], html[data-theme="green"], html[data-theme="professional"] {
-    color-scheme: light;
-    --bg: #F0EFE0; --card: #ffffff; --surface-alt: #F7F6EC;
-    --ink: #0B132B; --muted: #546A84; --link: #0B132B;
-    --header-bg: #0B132B; --header-text: #F0EFE0; --header-chip: rgba(255,255,255,.16);
-    --header-btn-bg: #F0EFE0; --header-btn-text: #0B132B; --header-btn-hover: #ffffff;
-    --brand: #3A506B; --brand-hover: #0B132B; --on-brand: #F0EFE0;
-    --line: #D8DCE2; --btn-bg: #ffffff; --btn-hover-line: #AEBCCB;
-    --danger: #0B132B; --danger-line: #B9C4D1;
-    --input-bg: #ffffff; --focus: #3A506B; --focus-ring: rgba(58,80,107,.22);
-    --th-bg: #E8E9DC; --striker-bg: #ECEAD3;
-    --banner-bg: #DFE6EC; --banner-line: #B9C4D1;
-    --chip-bg: #E4E6DA; --chip-boundary-bg: #CBD6E1; --chip-boundary-text: #0B132B;
-    --live-bg: #0B132B; --live-text: #F0EFE0; --live-dot: #F0EFE0;
-    --score-boundary-bg: #DDE5EC; --score-boundary-line: #3A506B; --score-boundary-text: #0B132B;
-    --backdrop: rgba(11,19,43,.5);
-    --toast-bg: #0B132B; --toast-text: #F0EFE0; --toast-error-bg: #3A506B; --toast-error-text: #F0EFE0;
-    --shadow: 0 1px 4px rgba(11,19,43,.10); --toast-shadow: 0 4px 16px rgba(11,19,43,.25);
-    --badge-bg: #E3E6DB; --badge-text: #24344D;
-    --badge-ongoing-bg: #DDE5EC; --badge-draft-bg: #E9E7D2; --badge-draft-text: #3A506B;
-    --badge-completed-bg: #E1E6EC; --badge-archived-bg: #E6E6DC; --badge-archived-text: #546A84;
-    --badge-src-global-bg: #E3E6DB; --badge-src-tournament-bg: #DDE5EC;
-    --badge-src-match-bg: #E9E7D2; --badge-src-default-bg: #EDEDE3; --badge-src-default-text: #546A84;
-    --picker-bg: rgba(255,255,255,.10); --picker-text: #F0EFE0;
-    --picker-active-bg: #F0EFE0; --picker-active-text: #0B132B; --picker-line: rgba(240,239,224,.35);
-    --chart-1: #3A506B; --chart-2: #B7791F; --chart-wicket: #B3261E;
-    --radius: 12px; --radius-sm: 9px; --radius-lg: 16px;
-    --btn-radius: 9px; --btn-sm-radius: 7px; --btn-nav-radius: 8px; --input-radius: 9px;
-    --badge-radius: 999px; --chip-radius: 999px; --pill-radius: 999px;
-    --score-btn-radius: 14px; --extra-btn-radius: 11px; --toast-radius: 10px;
-    --num-variant: normal; --heading-spacing: normal; --label-spacing: .03em;
-    --table-zebra: transparent;
-  }
-  html[data-theme="professional"] h2, html[data-theme="professional"] h3,
-  html[data-theme="professional"] .charts-card h4 { text-transform: none; letter-spacing: normal; border-bottom: none; }
-  html[data-theme="professional"] h2 { font-size: 1.15rem; }
-  html[data-theme="professional"] h3 { font-size: 1rem; color: var(--ink); }
-  html[data-theme="professional"] .result-banner { border-left: 1px solid var(--banner-line); }
-  html[data-theme="professional"] th { font-size: .8rem; color: var(--ink); border-bottom: 1px solid var(--line); }
-  .site-header, .site-footer, .no-print, .btn, .tabs, #toast-root, .modal-backdrop, .brand-hero, .theme-picker { display: none !important; }
+  .site-header, .site-footer, .no-print, .btn, .tabs, #toast-root, .modal-backdrop, .brand-hero { display: none !important; }
   body { background: #fff; }
   .container { max-width: none; padding: 0; }
   .card { border: none; box-shadow: none; padding: .4rem 0; }
+  h2, h3, .charts-card h4 { text-transform: none; letter-spacing: normal; border-bottom: none; }
+  h2 { font-size: 1.15rem; }
+  h3 { font-size: 1rem; color: var(--ink); }
+  .result-banner { border-left: 1px solid var(--banner-line); }
+  th { font-size: .8rem; color: var(--ink); border-bottom: 1px solid var(--line); }
   table { font-size: .82rem; }
 }

@@ -243,10 +243,8 @@ test('charts use theme tokens only (no hard-coded colours) and load before app.j
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(chartsSrc), 'no hex colours in charts.js');
   ok(!/fill="#/.test(chartsSrc) && !/stroke="#/.test(chartsSrc), 'no hard-coded SVG fills/strokes');
   const css = fs.readFileSync(path.join(root, 'public/css/styles.css'), 'utf8');
-  ok(css.indexOf('html[data-theme="navy"] { --chart-1:') !== -1, 'navy chart tokens');
-  ok(css.indexOf('html[data-theme="dark"] { --chart-1:') !== -1, 'dark chart tokens');
-  ok(css.indexOf('html[data-theme="green"] { --chart-1:') !== -1, 'green chart tokens');
-  ok(count(css, '--chart-wicket:') >= 4, 'wicket token in all themes + print');
+  ok(css.indexOf('--chart-1: #1D4ED8; --chart-2: #0F766E; --chart-wicket: #B91C1C;') !== -1, 'professional chart tokens in :root');
+  ok(count(css, '--chart-wicket:') >= 1, 'wicket token defined');
   ok(css.indexOf('.chart-bar.chart-series-1 { fill: var(--chart-1); }') !== -1, 'bars fill from tokens');
   ok(css.indexOf('.chart-worm-line.chart-series-2 { stroke: var(--chart-2); }') !== -1, 'worm strokes from tokens');
   const index = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');

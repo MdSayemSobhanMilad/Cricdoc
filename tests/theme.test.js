@@ -1,118 +1,109 @@
 /*
- * tests/theme.test.js — Node tests for js/theme.js: the pure helpers
- * behind the CricMan theme switcher (Navy / Dark / Green /
- * Professional), plus file-level checks that the picker, bootstrap
- * script, CSS tokens and logo variant for every theme are wired up,
- * and WCAG contrast checks for the Professional palette.
+ * tests/theme.test.js — Node tests for the single Professional theme
+ * (v9.7.0): the Navy/Dark/Green themes, the header theme picker and
+ * js/theme.js are gone; the Professional look is the app's only
+ * theme, with a blue navbar (#1E40AF). These tests pin that reality:
+ * no picker/bootstrap/switching remnants, professional tokens as the
+ * base :root tokens, blue navbar, one logo, light print, and WCAG AA
+ * contrast for the palette (navbar included).
  * Run: node tests/theme.test.js   (exit code 0 = all pass)
  */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
-const Theme = require('../public/js/theme.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed++; console.log('  ok - ' + name); }
   catch (e) { failed++; console.log('  FAIL - ' + name + '\n       ' + e.message); }
 }
-function eq(actual, expected, msg) {
-  if (actual !== expected) throw new Error((msg || '') + ' expected ' + JSON.stringify(expected) + ' got ' + JSON.stringify(actual));
-}
 function ok(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
-
-test('THEMES lists navy, dark, green, professional in order', function () {
-  eq(JSON.stringify(Theme.THEMES), JSON.stringify(['navy', 'dark', 'green', 'professional']));
-});
-
-test('STORAGE_KEY is cricman_theme', function () {
-  eq(Theme.STORAGE_KEY, 'cricman_theme');
-});
-
-test('resolveTheme keeps a stored navy', function () {
-  eq(Theme.resolveTheme('navy'), 'navy');
-});
-
-test('resolveTheme keeps a stored dark', function () {
-  eq(Theme.resolveTheme('dark'), 'dark');
-});
-
-test('resolveTheme keeps a stored green', function () {
-  eq(Theme.resolveTheme('green'), 'green');
-});
-
-test('resolveTheme keeps a stored professional', function () {
-  eq(Theme.resolveTheme('professional'), 'professional');
-});
-
-test('resolveTheme defaults to navy when nothing is stored', function () {
-  eq(Theme.resolveTheme(null), 'navy');
-  eq(Theme.resolveTheme(undefined), 'navy');
-  eq(Theme.resolveTheme(''), 'navy');
-});
-
-test('resolveTheme defaults to navy for unknown values', function () {
-  eq(Theme.resolveTheme('blue'), 'navy');
-  eq(Theme.resolveTheme('DARK'), 'navy');
-  eq(Theme.resolveTheme('system'), 'navy');
-});
-
-test('logoSrc maps each theme to its logo variant', function () {
-  eq(Theme.logoSrc('navy'), 'logo.svg');
-  eq(Theme.logoSrc('dark'), 'logo-dark.svg');
-  eq(Theme.logoSrc('green'), 'logo-green.svg');
-  eq(Theme.logoSrc('professional'), 'logo-professional.svg');
-});
-
-test('logoSrc falls back to the navy logo for unknown themes', function () {
-  eq(Theme.logoSrc('bogus'), 'logo.svg');
-  eq(Theme.logoSrc(null), 'logo.svg');
-});
-
-test('currentTheme is navy outside a browser', function () {
-  eq(Theme.currentTheme(), 'navy');
-});
-
-/* --- Professional theme wiring (picker, bootstrap, tokens, logo) --- */
 
 const pub = path.join(__dirname, '..', 'public');
 const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(pub, 'css', 'styles.css'), 'utf8');
+const appJs = fs.readFileSync(path.join(pub, 'js', 'app.js'), 'utf8');
 
-test('header picker offers a Professional button with a swatch', function () {
-  ok(indexHtml.includes('data-theme-choice="professional"'), 'missing professional picker button');
-  ok(indexHtml.includes('swatch-professional'), 'missing professional swatch');
-  ok(/data-theme-choice="professional"[^>]*>.*Professional/.test(indexHtml), 'picker button is not labelled Professional');
+/* --- The picker and switching machinery are gone --- */
+
+test('header has no theme picker buttons', function () {
+  ok(!indexHtml.includes('theme-picker'), 'theme-picker markup still present');
+  ok(!indexHtml.includes('data-theme-choice'), 'theme choice buttons still present');
+  ok(!indexHtml.includes('theme-swatch'), 'theme swatches still present');
 });
 
-test('inline bootstrap accepts a stored professional theme (no flash, persistence)', function () {
-  ok(indexHtml.includes("t!=='professional'"), 'bootstrap does not allow professional');
-  ok(indexHtml.includes("localStorage.getItem('cricman_theme')"), 'bootstrap does not read cricman_theme');
+test('no theme bootstrap or stored-theme reading in index.html', function () {
+  ok(!indexHtml.includes('cricman_theme'), 'index.html still reads cricman_theme');
+  ok(!indexHtml.includes('data-theme'), 'index.html still sets data-theme');
+  ok(!indexHtml.includes('js/theme.js'), 'index.html still loads theme.js');
 });
 
-test('professional CSS token block defines the core palette and structure tokens', function () {
-  const m = css.match(/html\[data-theme="professional"\] \{([\s\S]*?)\n\}/);
-  ok(m, 'professional token block not found');
+test('theme.js is deleted and nothing references CricTheme', function () {
+  ok(!fs.existsSync(path.join(pub, 'js', 'theme.js')), 'public/js/theme.js still exists');
+  ok(!appJs.includes('CricTheme'), 'app.js still references CricTheme');
+});
+
+test('CSS has no per-theme token blocks or picker styles', function () {
+  ok(!css.includes('data-theme'), 'CSS still keys styles off data-theme');
+  ok(!css.includes('.theme-picker') && !css.includes('.theme-btn'), 'picker CSS still present');
+  ok(!css.includes('--picker-') && !css.includes('--swatch-'), 'picker/swatch tokens still present');
+});
+
+/* --- Professional is the base (only) theme --- */
+
+test(':root carries the Professional palette and structure tokens', function () {
+  const m = css.match(/:root \{([\s\S]*?)\n\}/);
+  ok(m, ':root token block not found');
   const block = m[1];
-  ['--bg:', '--card:', '--ink:', '--muted:', '--brand:', '--line:', '--th-bg:', '--table-zebra:',
-   '--radius:', '--btn-radius:', '--num-variant: tabular-nums', '--chart-1:'].forEach(function (tok) {
-    ok(block.includes(tok) || css.includes('html[data-theme="professional"] { --chart-1:'), 'missing token ' + tok);
+  ['--bg: #F8FAFC', '--card: #FFFFFF', '--ink: #0F172A', '--muted: #475569',
+   '--brand: #1D4ED8', '--line: #E2E8F0', '--th-bg: #F1F5F9', '--table-zebra: #F8FAFC',
+   '--radius: 8px', '--btn-radius: 6px', '--num-variant: tabular-nums',
+   '--chart-1: #1D4ED8', '--chart-2: #0F766E', '--chart-wicket: #B91C1C'].forEach(function (tok) {
+    ok(block.includes(tok), 'missing token ' + tok);
   });
-  ok(css.includes('html[data-theme="professional"] { --chart-1: #1D4ED8; --chart-2: #0F766E; --chart-wicket: #B91C1C; }'),
-    'professional chart tokens missing');
 });
 
-test('professional logo variant exists and is an SVG', function () {
-  const p = path.join(pub, 'logo-professional.svg');
-  ok(fs.existsSync(p), 'logo-professional.svg missing');
-  ok(fs.readFileSync(p, 'utf8').includes('<svg'), 'logo-professional.svg is not an SVG');
+test('navbar is the lighter professional blue with white text', function () {
+  ok(css.includes('--header-bg: #1E40AF'), 'navbar blue #1E40AF missing');
+  ok(css.includes('--header-text: #FFFFFF'), 'navbar white text missing');
+  ok(css.includes('--header-btn-text: #1E40AF'), 'navbar button text should match the blue');
+  ok(indexHtml.includes('<meta name="theme-color" content="#1E40AF">'), 'theme-color meta not updated to the navbar blue');
 });
 
-test('print styles neutralize the professional theme', function () {
-  ok(css.includes('html[data-theme="professional"] {'), 'professional missing from print token reset');
+test('professional refinements apply unconditionally', function () {
+  ok(css.includes('.header-inner { padding: .45rem 1rem; }'), 'slim header rule missing');
+  ok(css.includes('text-transform: uppercase; letter-spacing: .07em'), 'uppercase section labels missing');
+  ok(css.includes('.result-banner { border-left: 3px solid var(--brand); }'), 'result banner accent missing');
+});
+
+/* --- One logo --- */
+
+test('only the professional logo remains and is the standard logo.svg', function () {
+  ['logo-dark.svg', 'logo-green.svg', 'logo-professional.svg'].forEach(function (f) {
+    ok(!fs.existsSync(path.join(pub, f)), f + ' should be deleted');
+  });
+  const logo = fs.readFileSync(path.join(pub, 'logo.svg'), 'utf8');
+  ok(logo.includes('<svg'), 'logo.svg is not an SVG');
+  ok(logo.includes('cm-ink') && logo.includes('#1D4ED8'), 'logo.svg is not the professional mark');
+});
+
+test('app uses logo.svg directly (no logo swapping)', function () {
+  ok(appJs.includes("function logoSrc() { return 'logo.svg'; }"), 'logoSrc does not return logo.svg');
+  ok(!appJs.includes('logo-dark') && !appJs.includes('logo-green') && !appJs.includes('logo-professional'),
+    'app.js still references a removed logo variant');
+  ok(indexHtml.includes('src="logo.svg"'), 'index.html logo references missing');
+});
+
+/* --- Print stays light --- */
+
+test('print styles hide the navbar and keep a light scorecard', function () {
   const printIdx = css.indexOf('@media print');
-  ok(printIdx !== -1 && css.slice(printIdx).includes('data-theme="professional"'), 'print block ignores professional');
+  ok(printIdx !== -1, 'print block missing');
+  const printCss = css.slice(printIdx);
+  ok(printCss.includes('.site-header'), 'print does not hide the header');
+  ok(printCss.includes('background: #fff'), 'print body is not white');
+  ok(!printCss.includes('data-theme'), 'print block still references themes');
 });
 
 /* --- WCAG contrast for the Professional palette (AA: >= 4.5:1) --- */
@@ -138,8 +129,8 @@ test('professional palette meets WCAG AA contrast for text pairs', function () {
     ['#475569', '#F1F5F9', 'muted on th-bg'],
     ['#1D4ED8', '#FFFFFF', 'link/brand on card'],
     ['#FFFFFF', '#1D4ED8', 'on-brand on brand'],
-    ['#F8FAFC', '#0F172A', 'header text on header bg'],
-    ['#0F172A', '#FFFFFF', 'header button text'],
+    ['#FFFFFF', '#1E40AF', 'navbar text on navbar blue'],
+    ['#1E40AF', '#FFFFFF', 'navbar button text'],
     ['#1E3A8A', '#DBEAFE', 'boundary chip text'],
     ['#FFFFFF', '#B91C1C', 'live/wicket text'],
     ['#B91C1C', '#FFFFFF', 'danger on card'],
@@ -155,6 +146,10 @@ test('professional palette meets WCAG AA contrast for text pairs', function () {
     const r = ratio(p[0], p[1]);
     ok(r >= 4.5, p[2] + ' contrast ' + r.toFixed(2) + ' < 4.5');
   });
+});
+
+test('navbar blue is lighter than the previous ink header', function () {
+  ok(lum('#1E40AF') > lum('#0F172A'), '#1E40AF is not lighter than #0F172A');
 });
 
 console.log('\ntheme: ' + passed + ' passed, ' + failed + ' failed');
