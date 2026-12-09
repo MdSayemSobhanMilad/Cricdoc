@@ -21,7 +21,7 @@
   var Backend = window.Backend;
   var Storage = Backend.storage, Auth = Backend.auth, Permissions = window.Permissions,
       Settings = window.Settings, Scoring = window.Scoring, Points = window.Points,
-      Stats = window.Stats, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
+      Stats = window.Stats, Career = window.Career, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
   var can = Permissions.can;
   var renderToken = 0;          // guards async score loads against stale renders
   var pendingRemoteRender = false; // a remote update arrived while a modal was open
@@ -471,7 +471,7 @@
 
   function renderNav() {
     var u = user();
-    var html = '<a href="#/">Home</a><a href="#/tournaments">Tournaments</a>';
+    var html = '<a href="#/">Home</a><a href="#/tournaments">Tournaments</a><a href="#/players">Players</a>';
     if (u) {
       html += '<a href="#/dashboard">Dashboard</a>';
       if (can('tournament.create')) html += '<a href="#/tournament/new">+ Tournament</a>';
@@ -536,6 +536,8 @@
     function dispatch() {
       if (seg.length === 0) return viewHome(app);
       if (seg[0] === 'tournaments') return viewTournaments(app);
+      if (seg[0] === 'players') return viewPlayers(app);
+      if (seg[0] === 'player' && seg[1]) { var pkey = seg[1]; try { pkey = decodeURIComponent(seg[1]); } catch (e) { /* keep raw key */ } return viewPlayer(app, pkey); }
       if (seg[0] === 'tournament' && seg[1] === 'new') return viewTournamentForm(app, null);
       if (seg[0] === 'tournament' && seg[2] === 'edit') return viewTournamentForm(app, seg[1]);
       if (seg[0] === 'tournament' && seg[1]) return viewTournament(app, seg[1], route.query.tab || 'overview');
@@ -682,6 +684,251 @@
     app.innerHTML = html;
   }
 
+  /* ---------- Players (career stats across tournaments) ---------- */
+  // Career sources: every tournament the viewer may see, plus all
+  // standalone matches combined into one source. Private tournaments
+  // never leak into a public career.
+  function careerSources() {
+    var tournaments = Permissions.visibleTournaments(user(), Storage.loadTournaments());
+    var sources = tournaments.map(function (t) {
+      return { id: t.id, name: t.name, tournament: t, matches: matchesOf(t.id) };
+    });
+    var standalone = Storage.loadMatches().filter(function (m) { return Storage.isStandalone(m); });
+    if (standalone.length) {
+      var players = [], teams = [], seenP = {}, seenT = {};
+      standalone.forEach(function (m) {
+        var ctx = ctxOf(m);
+        (ctx.players || []).forEach(function (pl) { if (!seenP[pl.id]) { seenP[pl.id] = true; players.push(pl); } });
+        (ctx.teams || []).forEach(function (tm) { if (!seenT[tm.id]) { seenT[tm.id] = true; teams.push(tm); } });
+      });
+      sources.push({ id: '__standalone__', name: 'Standalone matches',
+        tournament: { id: '__standalone__', name: 'Standalone matches', players: players, teams: teams, settings: {} },
+        matches: standalone });
+    }
+    return sources;
+  }
+  // Returns the computed career, or null after scheduling a re-render
+  // once the missing completed scorecards have loaded (server mode).
+  function loadCareer(app) {
+    var sources = careerSources();
+    var missing = [];
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) {
+        if (m.status === 'completed' && !Storage.scoreLoaded(m.id)) missing.push(m.id);
+      });
+    });
+    if (missing.length) {
+      app.innerHTML = '<div class="empty">Loading player careers…</div>';
+      var tok = renderToken;
+      Storage.ensureScores(missing).then(function () { if (tok === renderToken) render(); });
+      return null;
+    }
+    var scores = {};
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) { var sc = Storage.loadScore(m.id); if (sc) scores[m.id] = sc; });
+    });
+    return Career.computeCareerStats(sources, scores, { globalSettings: Storage.loadSettings() });
+  }
+  function playerHref(p) { return '#/player/' + encodeURIComponent(p.key); }
+  function playerLink(p) { return '<a href="' + playerHref(p) + '">' + esc(p.name) + '</a>'; }
+  // Tournament Stats rows link to the career profile when the player is
+  // a known member of that tournament's player pool.
+  function careerLink(t, playerId, name) {
+    var known = (t.players || []).some(function (pl) { return pl.id === playerId; });
+    if (!known) return esc(name);
+    return '<a href="#/player/' + encodeURIComponent(Career.keyForName(name)) + '">' + esc(name) + '</a>';
+  }
+  function cnum(v, digits) { return v == null ? '—' : Number(v).toFixed(digits == null ? 2 : digits); }
+  var CAREER_IDENTITY_NOTE = 'Careers combine every tournament (and standalone matches) you can see. ' +
+    'Players are matched across tournaments by name — spelling, spacing and capitalisation aside — ' +
+    'so keep a player\u2019s name spelled the same way in every tournament and their career adds up.';
+
+  function viewPlayers(app) {
+    var career = loadCareer(app);
+    if (!career) return;
+    var html = '<h1>Players</h1><p class="muted">Career statistics across all tournaments. ' +
+      esc(CAREER_IDENTITY_NOTE) + '</p>';
+    if (!career.completedMatches || !career.players.length) {
+      app.innerHTML = html + '<div class="empty"><h3>No careers yet</h3>' +
+        '<p>Player careers appear after the first completed match. Score a match to the end and every player\u2019s career starts here.</p></div>';
+      return;
+    }
+    var L = career.leaders;
+    function leaderCard(title, p, line) {
+      return '<div class="card"><h3>' + title + '</h3>' +
+        (p ? '<p><strong>' + playerLink(p) + '</strong> — ' + esc(line) + '</p>' : '<p class="muted">Not yet.</p>') + '</div>';
+    }
+    html += '<div class="grid grid-2">' +
+      leaderCard('🟠 Most career runs', L.mostRuns, L.mostRuns ? L.mostRuns.bat.runs + ' runs in ' + L.mostRuns.bat.inns + ' innings' : '') +
+      leaderCard('🟣 Most career wickets', L.mostWickets, L.mostWickets ? L.mostWickets.bowl.wkts + ' wickets, best ' + (L.mostWickets.bowl.bbi || '—') : '') +
+      leaderCard('🏆 Most Man of the Match awards', L.mostMoms, L.mostMoms ? L.mostMoms.moms + ' awards (' + L.mostMoms.momPoints + ' pts)' : '') +
+      leaderCard('🎽 Most matches', L.mostMatches, L.mostMatches ? L.mostMatches.mat + ' matches in ' + L.mostMatches.tournamentNames.length + ' tournament(s)' : '') +
+      '</div>';
+    html += '<p class="small muted">' + career.playerCount + ' players · ' + career.completedMatches +
+      ' completed matches · ' + career.tournamentCount + ' tournament(s) including standalone matches. ' +
+      'Tap a player for their full career.</p>';
+    html += '<div class="player-tools no-print">' +
+      '<input type="text" id="player-search" placeholder="Search player, team or tournament…" aria-label="Search players">' +
+      '<select id="player-sort" aria-label="Sort players">' +
+      '<option value="runs">Sort: most runs</option><option value="wickets">Sort: most wickets</option>' +
+      '<option value="matches">Sort: most matches</option><option value="moms">Sort: most MoM awards</option>' +
+      '<option value="fielding">Sort: most fielding dismissals</option><option value="name">Sort: name A–Z</option>' +
+      '</select></div><div id="players-body"></div>';
+    app.innerHTML = html;
+
+    function teamList(p) {
+      var names = [];
+      p.teams.forEach(function (t) { if (t.teamName && names.indexOf(t.teamName) === -1) names.push(t.teamName); });
+      return names.join(', ') || '—';
+    }
+    function renderBody() {
+      var q = $('#player-search').value;
+      var mode = $('#player-sort').value;
+      var filtered = Career.filterPlayers(career.players, q);
+      var body = $('#players-body');
+      if (!filtered.length) {
+        body.innerHTML = '<div class="empty">No players match \u201C' + esc(q) + '\u201D. Try a player, team or tournament name.</div>';
+        return;
+      }
+      var directory = Career.sortPlayers(filtered, mode);
+      var out = '<div class="card"><h3>All players</h3><div class="table-wrap"><table><thead><tr>' +
+        '<th>Player</th><th>Teams</th><th class="num">Tournaments</th><th class="num">Mat</th><th class="num">Runs</th>' +
+        '<th class="num">Wkts</th><th class="num">Fielding</th><th class="num">MoM</th></tr></thead><tbody>' +
+        directory.map(function (p) {
+          return '<tr><td><strong>' + playerLink(p) + '</strong></td><td>' + esc(teamList(p)) + '</td>' +
+            '<td class="num">' + p.tournamentNames.length + '</td><td class="num">' + p.mat + '</td>' +
+            '<td class="num"><strong>' + p.bat.runs + '</strong></td><td class="num"><strong>' + p.bowl.wkts + '</strong></td>' +
+            '<td class="num">' + p.field.total + '</td><td class="num">' + p.moms + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+
+      var batting = Career.battingTable(filtered);
+      out += '<div class="card"><h3>Career batting</h3>';
+      out += batting.length ? '<div class="table-wrap"><table><thead><tr><th>Player</th><th class="num">Mat</th><th class="num">Inns</th>' +
+        '<th class="num">NO</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">BF</th><th class="num">SR</th>' +
+        '<th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th><th class="num">Ducks</th></tr></thead><tbody>' +
+        batting.map(function (p) {
+          var b = p.bat;
+          return '<tr><td>' + playerLink(p) + (L.mostRuns && p.key === L.mostRuns.key ? ' 🟠' : '') + '</td>' +
+            '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.no + '</td>' +
+            '<td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.hs + (b.hsNotOut ? '*' : '') + '</td>' +
+            '<td class="num">' + cnum(b.ave) + '</td><td class="num">' + b.bf + '</td><td class="num">' + cnum(b.sr, 1) + '</td>' +
+            '<td class="num">' + b.hundreds + '</td><td class="num">' + b.fifties + '</td><td class="num">' + b.fours + '</td>' +
+            '<td class="num">' + b.sixes + '</td><td class="num">' + b.ducks + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="empty">No batting yet.</div>';
+      out += '</div>';
+
+      var bowling = Career.bowlingTable(filtered);
+      out += '<div class="card"><h3>Career bowling</h3>';
+      out += bowling.length ? '<div class="table-wrap"><table><thead><tr><th>Player</th><th class="num">Mat</th><th class="num">Inns</th>' +
+        '<th class="num">Overs</th><th class="num">Mdns</th><th class="num">Runs</th><th class="num">Wkts</th><th class="num">BBI</th>' +
+        '<th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th><th class="num">5w</th></tr></thead><tbody>' +
+        bowling.map(function (p) {
+          var b = p.bowl;
+          return '<tr><td>' + playerLink(p) + (L.mostWickets && p.key === L.mostWickets.key ? ' 🟣' : '') + '</td>' +
+            '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.overs + '</td>' +
+            '<td class="num">' + b.maidens + '</td><td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wkts + '</strong></td>' +
+            '<td class="num">' + esc(b.bbi || '—') + '</td><td class="num">' + cnum(b.ave) + '</td><td class="num">' + cnum(b.econ) + '</td>' +
+            '<td class="num">' + cnum(b.sr, 1) + '</td><td class="num">' + b.fiveWicketHauls + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="empty">No bowling yet.</div>';
+      out += '</div>';
+
+      var fielding = Career.fieldingTable(filtered);
+      if (fielding.length) {
+        out += '<div class="card"><h3>Career fielding</h3><div class="table-wrap"><table><thead><tr><th>Player</th>' +
+          '<th class="num">Catches</th><th class="num">Stumpings</th><th class="num">Run-outs</th><th class="num">Total</th></tr></thead><tbody>' +
+          fielding.map(function (p) {
+            return '<tr><td>' + playerLink(p) + '</td><td class="num">' + p.field.catches + '</td>' +
+              '<td class="num">' + p.field.stumpings + '</td><td class="num">' + p.field.runouts + '</td>' +
+              '<td class="num"><strong>' + p.field.total + '</strong></td></tr>';
+          }).join('') + '</tbody></table></div></div>';
+      }
+      body.innerHTML = out;
+    }
+    $('#player-search').addEventListener('input', renderBody);
+    $('#player-sort').addEventListener('change', renderBody);
+    renderBody();
+  }
+
+  function viewPlayer(app, key) {
+    var career = loadCareer(app);
+    if (!career) return;
+    var p = Career.findPlayer(career.players, key);
+    if (!p) {
+      app.innerHTML = '<div class="empty"><h2>Player not found</h2>' +
+        '<p>No career matches this player in the tournaments you can see. Careers start after a completed match.</p>' +
+        '<p><a href="#/players">All players</a></p></div>';
+      return;
+    }
+    var b = p.bat, bw = p.bowl;
+    var html = '<p class="small"><a href="#/players">← All players</a></p>' +
+      '<div class="card"><h1>' + esc(p.name) + '</h1>' +
+      '<div class="team-pills">' + p.teams.map(function (t) {
+        return '<span class="team-pill">' + esc(t.teamName || '—') + ' · ' + esc(t.tournamentName) + '</span>';
+      }).join('') + '</div>' +
+      '<p class="player-meta">' + p.mat + ' matches · ' + p.tournamentNames.length + ' tournament(s)' +
+      (p.firstDate ? ' · ' + fmtDate(p.firstDate) + ' → ' + fmtDate(p.lastDate) : '') +
+      ' · 🏆 ' + p.moms + ' Man of the Match award(s)' + (p.moms ? ' (' + p.momPoints + ' pts)' : '') + '</p>' +
+      (p.nameVariants.length > 1
+        ? '<p class="small muted">Also recorded as: ' + esc(p.nameVariants.join(', ')) + ' — matched as one career.</p>' : '') +
+      '</div>';
+    html += '<div class="grid grid-2">' +
+      '<div class="card"><h3>Batting</h3><p><strong>' + b.runs + ' runs</strong> · HS ' + b.hs + (b.hsNotOut ? '*' : '') +
+      ' · Ave ' + cnum(b.ave) + ' · SR ' + cnum(b.sr, 1) + '</p><p class="small muted">' + b.inns + ' innings, ' + b.no +
+      ' not out, ' + b.hundreds + ' hundred(s), ' + b.fifties + ' fifty(ies), ' + b.fours + ' fours, ' + b.sixes + ' sixes, ' + b.ducks + ' duck(s)</p></div>' +
+      '<div class="card"><h3>Bowling</h3><p><strong>' + bw.wkts + ' wickets</strong> · BBI ' + esc(bw.bbi || '—') +
+      ' · Ave ' + cnum(bw.ave) + ' · Econ ' + cnum(bw.econ) + '</p><p class="small muted">' + bw.overs + ' overs, ' + bw.maidens +
+      ' maiden(s), ' + bw.fiveWicketHauls + ' five-wicket haul(s) · Fielding: ' + p.field.catches + ' catch(es), ' +
+      p.field.stumpings + ' stumping(s), ' + p.field.runouts + ' run-out(s)</p></div></div>';
+
+    html += '<div class="card"><h3>By tournament</h3><div class="table-wrap"><table><thead><tr><th>Tournament</th><th>Team</th>' +
+      '<th class="num">Mat</th><th class="num">Inns</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th>' +
+      '<th class="num">Wkts</th><th class="num">BBI</th><th class="num">Econ</th><th class="num">Fielding</th><th class="num">MoM</th></tr></thead><tbody>' +
+      p.breakdown.map(function (bd) {
+        var tCell = bd.sourceId && bd.sourceId !== '__standalone__'
+          ? '<a href="#/tournament/' + bd.sourceId + '?tab=stats">' + esc(bd.tournamentName) + '</a>' : esc(bd.tournamentName);
+        return '<tr><td>' + tCell + '</td><td>' + esc(bd.teamName || '—') + '</td>' +
+          '<td class="num">' + bd.bat.mat + '</td><td class="num">' + bd.bat.inns + '</td>' +
+          '<td class="num"><strong>' + bd.bat.runs + '</strong></td><td class="num">' + bd.bat.hs + (bd.bat.hsNotOut ? '*' : '') + '</td>' +
+          '<td class="num">' + cnum(bd.bat.ave) + '</td><td class="num"><strong>' + bd.bowl.wkts + '</strong></td>' +
+          '<td class="num">' + esc(bd.bowl.bbi || '—') + '</td><td class="num">' + cnum(bd.bowl.econ) + '</td>' +
+          '<td class="num">' + bd.field.total + '</td><td class="num">' + bd.moms + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+
+    function batCell(line) {
+      if (!line.batting) return 'DNB';
+      var x = line.batting;
+      return '<strong>' + x.runs + (x.out ? '' : '*') + '</strong> (' + x.balls + 'b' +
+        (x.fours || x.sixes ? ', ' + x.fours + '×4 ' + x.sixes + '×6' : '') + ')';
+    }
+    function bowlCell(line) {
+      if (!line.bowling) return '—';
+      var x = line.bowling;
+      return '<strong>' + x.wickets + '/' + x.runs + '</strong> (' + x.overs + ' ov' +
+        (x.maidens ? ', ' + x.maidens + ' mdn' : '') + ')';
+    }
+    function fieldCell(line) {
+      var parts = [];
+      if (line.field.catches) parts.push(line.field.catches + ' ct');
+      if (line.field.stumpings) parts.push(line.field.stumpings + ' st');
+      if (line.field.runouts) parts.push(line.field.runouts + ' ro');
+      return parts.length ? parts.join(', ') : '—';
+    }
+    html += '<div class="card"><h3>Match by match</h3>';
+    html += p.matches.length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Match</th><th>Tournament</th>' +
+      '<th>Batting</th><th>Bowling</th><th>Fielding</th><th>MoM</th></tr></thead><tbody>' +
+      p.matches.map(function (line) {
+        var title = (line.teamName || '—') + ' vs ' + (line.opponentName || '—');
+        return '<tr><td>' + fmtDate(line.date) + '</td>' +
+          '<td><a href="#/match/' + line.matchId + '">' + esc(title) + '</a>' +
+          (line.resultText ? '<div class="small muted">' + esc(line.resultText) + '</div>' : '') + '</td>' +
+          '<td>' + esc(line.tournamentName) + '</td><td>' + batCell(line) + '</td><td>' + bowlCell(line) + '</td>' +
+          '<td>' + fieldCell(line) + '</td><td>' + (line.mom ? '<span class="badge">🏆 ' + line.momPoints + ' pts</span>' : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No completed matches yet.</div>';
+    html += '</div><p class="small muted">' + esc(CAREER_IDENTITY_NOTE) + ' Super-over balls never count in careers, matching tournament stats.</p>';
+    app.innerHTML = html;
+  }
+
   /* ---------- Tournament detail ---------- */
   function viewTournament(app, id, tab) {
     var t = Storage.getTournament(id);
@@ -802,10 +1049,10 @@
     var mr = stats.leaders.mostRuns, mw = stats.leaders.mostWickets;
     html += '<div class="grid grid-2">' +
       '<div class="card"><h3>🟠 Orange Cap — most runs</h3>' +
-      (mr ? '<p><strong>' + esc(mr.name) + '</strong> (' + esc(mr.teamName || '—') + ') — ' + mr.runs + ' runs in ' + mr.inns + ' innings</p>'
+      (mr ? '<p><strong>' + careerLink(t, mr.playerId, mr.name) + '</strong> (' + esc(mr.teamName || '—') + ') — ' + mr.runs + ' runs in ' + mr.inns + ' innings</p>'
           : '<p class="muted">No runs scored yet.</p>') + '</div>' +
       '<div class="card"><h3>🟣 Purple Cap — most wickets</h3>' +
-      (mw ? '<p><strong>' + esc(mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
+      (mw ? '<p><strong>' + careerLink(t, mw.playerId, mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
           : '<p class="muted">No wickets taken yet.</p>') + '</div></div>';
 
     html += '<div class="card"><h3>Batting</h3>';
@@ -813,7 +1060,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">NO</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">BF</th><th class="num">SR</th><th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th></tr></thead><tbody>' +
         stats.batting.map(function (r) {
-          return '<tr><td>' + esc(r.name) + (mr && r.playerId === mr.playerId ? ' 🟠' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + careerLink(t, r.playerId, r.name) + (mr && r.playerId === mr.playerId ? ' 🟠' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.no + '</td>' +
             '<td class="num"><strong>' + r.runs + '</strong></td><td class="num">' + r.hs + (r.hsNotOut ? '*' : '') + '</td>' +
             '<td class="num">' + num(r.ave) + '</td><td class="num">' + r.bf + '</td><td class="num">' + num(r.sr, 1) + '</td>' +
@@ -825,7 +1072,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">Overs</th><th class="num">Mdns</th><th class="num">Runs</th><th class="num">Wkts</th><th class="num">BBI</th><th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th></tr></thead><tbody>' +
         stats.bowling.map(function (r) {
-          return '<tr><td>' + esc(r.name) + (mw && r.playerId === mw.playerId ? ' 🟣' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + careerLink(t, r.playerId, r.name) + (mw && r.playerId === mw.playerId ? ' 🟣' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.overs + '</td>' +
             '<td class="num">' + r.maidens + '</td><td class="num">' + r.runs + '</td><td class="num"><strong>' + r.wkts + '</strong></td>' +
             '<td class="num">' + esc(r.bbi || '—') + '</td><td class="num">' + num(r.ave) + '</td><td class="num">' + num(r.econ) + '</td><td class="num">' + num(r.sr, 1) + '</td></tr>';
@@ -835,7 +1082,7 @@
     if (stats.fielding.length) {
       html += '<div class="card"><h3>Fielding</h3><div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Catches</th><th class="num">Stumpings</th><th class="num">Run-outs</th><th class="num">Total</th></tr></thead><tbody>' +
         stats.fielding.map(function (r) {
-          return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.teamName || '—') + '</td><td class="num">' + r.catches + '</td>' +
+          return '<tr><td>' + careerLink(t, r.playerId, r.name) + '</td><td>' + esc(r.teamName || '—') + '</td><td class="num">' + r.catches + '</td>' +
             '<td class="num">' + r.stumpings + '</td><td class="num">' + r.runouts + '</td><td class="num"><strong>' + r.total + '</strong></td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
@@ -846,7 +1093,7 @@
         stats.momAwards.map(function (a) {
           var m = matches.filter(function (x) { return x.id === a.matchId; })[0];
           return '<tr><td><a href="#/match/' + a.matchId + '">' + esc(m ? matchTitle(t, m) : a.matchId) + '</a></td>' +
-            '<td>' + fmtDate(m && m.date) + '</td><td><strong>' + esc(playerName(t, a.playerId)) + '</strong></td>' +
+            '<td>' + fmtDate(m && m.date) + '</td><td><strong>' + careerLink(t, a.playerId, playerName(t, a.playerId)) + '</strong></td>' +
             '<td class="num">' + a.points + '</td><td>' + (a.auto ? '<span class="badge">auto</span>' : '<span class="badge">organizer pick</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }

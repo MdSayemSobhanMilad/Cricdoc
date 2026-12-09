@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.10.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.9.0). Requires Node.js ≥22.
+**Version:** v9.11.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.10.0). Requires Node.js ≥22.
+
+**What's new in v9.11.0:** Player career stats across all tournaments. The new **Players** page (in the header, open to everyone) adds up every player's batting, bowling and fielding across every tournament — and standalone matches — into one career: career leaders (most runs, most wickets, most Man of the Match awards, most matches), a searchable, sortable directory of all players, and career batting/bowling/fielding tables (including ducks and five-wicket hauls). Tap any player for their profile: career summary, a **By tournament** breakdown (team, runs, HS, wickets, BBI, MoMs per tournament), and a **Match by match** list (date, opponent, batting line like "52* (12b)", bowling figures, fielding, MoM badges) linking to each scorecard. Players are matched across tournaments by name (spacing and capitalisation aside), so keep a player's name spelled the same way everywhere and their career combines — the page says so, and profiles note any spelling variants that were merged. Player names in each tournament's Stats tab now link to the career profile. Careers count completed matches only, super-over balls never count (exactly like tournament stats), private tournaments only count for people who can view them, and matches you scored before this update are included immediately — no data change.
 
 **What's new in v9.10.0:** Auto ball-by-ball commentary. Every innings now writes its own commentary from the balls you score — no typing, nothing extra to save. The latest line sits right under the live score (e.g. "1.3 — Hasan to Karim, FOUR, through the covers"), and the scorecard gains a **Commentary** section with the full feed grouped by over, latest over first, each line showing the score after the ball. Wickets name the dismissal and the out batter's score, boundaries use the shot direction when the scorer tapped one, wides/no-balls/free hits/byes/overthrows are called as they happened, and milestones are flagged as they fall — a batter's fifty or hundred, a five-wicket haul, a 50/100 partnership, the team hundred — plus an end-of-over summary with the bowler's figures and, in a chase, how many are needed off how many balls. It is generated purely from the stored ball events, so matches you scored before this update get their commentary immediately, undo/redo simply regenerate the feed, and it never affects the score or stats. It prints with the scorecard.
 
@@ -373,6 +375,20 @@ the award from a dropdown of playing-XI players on the match page (the
 computed points stay visible as reference; the override is logged).
 Resetting and re-completing a match recomputes the award.
 
+**Player careers** live on the **Players** page (`#/players`, header link, no
+account needed): every player's numbers combined across all tournaments you
+can view plus standalone matches — career leaders, a searchable/sortable
+directory, and career batting (with ducks), bowling (with five-wicket
+hauls) and fielding tables. Each player has a profile (`#/player/<name>`)
+with a per-tournament breakdown and a match-by-match performance list.
+Players are matched across tournaments by normalized name (trimmed,
+spacing-collapsed, case-insensitive); a player record that is missing from
+its tournament's player pool never merges with anyone. Only completed
+matches count, super-over innings are excluded, and the figures agree with
+each tournament's Stats tab (averages and strike rates are computed from
+career totals, never averaged from tournament averages). Player names in
+the tournament Stats tab link to these profiles.
+
 ## Settings inheritance
 
 Rules resolve **Global → Tournament → Match**:
@@ -445,6 +461,7 @@ public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)
 public/js/points.js         Points table + NRR (pure, Node-testable)
 public/js/settings.js       Settings inheritance Global → Tournament → Match
 public/js/stats.js          Man of the Match impact points + tournament stats (pure, Node-testable)
+public/js/career.js         Player career stats across tournaments + search/sort helpers (pure, Node-testable)
 public/js/storage.js        localStorage schema, seed data, export/import, undo/redo, bulk add, standalone matches, swap events, pure scoreOps
 public/js/auth.js           Local-mode login/logout, session, admin user management
 public/js/permissions.js    Central can(action, resource) + permission matrix (shared by browser and API)
@@ -472,7 +489,7 @@ visible tournaments/matches, score index + live scores, users-lite),
 `POST /api/users`, `PUT|DELETE /api/users/:id`, `GET /api/export`,
 `POST /api/import`, `POST /api/reset`, `GET|POST /api/activity`.
 
-Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|points|stats|teams|settings|assignments` ·
+Routes: `#/` home · `#/tournaments` · `#/players` career directory · `#/player/:name` player profile · `#/tournament/:id?tab=overview|fixtures|points|stats|teams|settings|assignments` ·
 `#/match/:id` public scorecard · `#/match/:id/score` scoring · `#/match/:id/setup` ·
 `#/login` · `#/dashboard` · `#/tournament/new` · `#/match/new?tournament=ID` ·
 `#/match/new-standalone` · `#/admin/users|settings|activity|data`.
@@ -483,7 +500,7 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all thirteen suites (311 tests): scoring (20), storage (36), stats (7),
+runs all sixteen suites (357 tests): scoring (20), storage (36), stats (7), career (12 — cross-tournament identity merging, aggregates vs the Stats tab, breakdowns, match lines, leaders, search/sort),
 superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
 charts (12 — Manhattan/worm derivation and SVG),
 shotdirection (15 — 8-zone model, qualifying balls, normalization, summaries, undo/redo), scroll (5), pdf (7),
