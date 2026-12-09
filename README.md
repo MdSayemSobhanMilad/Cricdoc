@@ -2,6 +2,8 @@
 
 **Version:** v9.5.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.4.0). Requires Node.js ≥22.
 
+**What's new in v9.6.0:** A fourth theme, **Professional**, for a restrained corporate look: ink/slate text on white and light-gray surfaces, hairline borders, a single royal-blue accent, squarer corners, flat cards with subtle shadows, small uppercase section labels, zebra-striped scorecard tables, and tabular numerals so scores and figures align like a pro stats site. The Manhattan/worm charts and the logo have matching Professional variants, and the header is slimmer. Pick it from the header theme picker; Navy stays the default and the other themes are unchanged.
+
 **What's new in v9.5.0:** Match charts on every match page. A **Manhattan chart** shows runs per over for both innings (dots mark overs where a wicket fell; the over in progress is drawn lighter and updates ball by ball), and a **worm chart** shows cumulative runs over by over with wicket dots, final-score labels, and a dashed target line during a chase. Charts appear under the scorecards on the public match page and the scoring page, work in all three themes (Navy/Dark/Green) and in print, and include a runs-per-over table. They are derived from the stored ball events, so existing matches chart immediately with no data change; super-over innings are excluded, matching stats and NRR.
 
 **What's new in v9.4.0:** Super-over decider for tied matches. When a match ends tied, the scoring page offers a 1-over super over: the team that batted second bats first, each side nominates 3 batters (innings ends at 2 wickets), the chase stops as soon as the target is reached, and a tied super over repeats with the batting order alternating. Super-over runs/wickets never count in player stats, Man of the Match, or NRR; the result reads e.g. "Beta won the super over 12–9 (match tied 20–20)". Knockout matches (semi-final/final labels) prompt for the super over as the way to get a winner; any tied match can also simply be finished as tied. Undo/redo cross the super-over boundary like any innings break.
@@ -10,7 +12,7 @@
 
 ![CricMan logo](public/logo.svg)
 
-CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green — see Themes below). Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
+CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green — see Themes below); v9.6.0 adds a fourth, Professional. Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -126,7 +128,7 @@ visitors; a **Login** button is in the header.
 
 ## Themes
 
-The header has a theme picker with three themes:
+The header has a theme picker with four themes:
 
 - **Navy** (default) — the classic light UI: navy `#0B132B`, slate
   `#3A506B`, cream `#F0EFE0`.
@@ -134,6 +136,10 @@ The header has a theme picker with three themes:
   surfaces, cream text, lightened slate accents.
 - **Green** — greens `#2A7C13`, `#467235`, and sage `#A1BC98` on a
   pale sage-tinted background.
+- **Professional** — a restrained corporate look: ink `#0F172A` and
+  slate text on white/light-gray surfaces, hairline borders, one
+  royal-blue `#1D4ED8` accent, squarer corners, zebra-striped
+  tables, tabular numerals, and a slimmer dark header.
 
 Pick one and the whole app (including the logo) switches instantly.
 Your choice is remembered in this browser (`cricman_theme` in
@@ -432,7 +438,7 @@ lib/auth.js                 bcrypt passwords (legacy FNV upgrade), JWT sessions 
 lib/handlers.js             All endpoint logic; re-checks permissions via public/js/permissions.js
 lib/http.js                 Thin HTTP adapter (auth, body, not-setup guard)
 public/index.html           Hash-routed SPA shell (loads CSS/JS relatively)
-public/css/styles.css       Mobile-first styles + print scorecard styles; three themes (Navy/Dark/Green) via CSS custom properties
+public/css/styles.css       Mobile-first styles + print scorecard styles; four themes (Navy/Dark/Green/Professional) via CSS custom properties
 public/logo.svg             CricMan logo (Navy theme); logo-dark.svg / logo-green.svg are the Dark/Green variants
 public/js/theme.js          Theme switcher: Navy/Dark/Green picker, persistence, logo swap (pure helpers, Node-testable)
 public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)

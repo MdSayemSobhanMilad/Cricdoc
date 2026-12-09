@@ -1,7 +1,8 @@
 /* theme.js — CricMan theme switcher.
  *
- * Three themes: "navy" (default, the original light UI), "dark"
- * (deep-navy dark mode) and "green". The choice is stored in
+ * Four themes: "navy" (default, the original light UI), "dark"
+ * (deep-navy dark mode), "green" and "professional" (restrained
+ * corporate slate/blue with tighter radii and tabular numerals). The choice is stored in
  * localStorage under "cricman_theme" and applied as data-theme on
  * <html>; css/styles.css keys every color token off that attribute.
  * An inline script in index.html applies the stored theme before
@@ -16,10 +17,10 @@
 (function (global) {
   'use strict';
 
-  var THEMES = ['navy', 'dark', 'green'];
+  var THEMES = ['navy', 'dark', 'green', 'professional'];
   var STORAGE_KEY = 'cricman_theme';
-  var LOGOS = { navy: 'logo.svg', dark: 'logo-dark.svg', green: 'logo-green.svg' };
-  var THEME_COLORS = { navy: '#0B132B', dark: '#070F22', green: '#2A7C13' };
+  var LOGOS = { navy: 'logo.svg', dark: 'logo-dark.svg', green: 'logo-green.svg', professional: 'logo-professional.svg' };
+  var THEME_COLORS = { navy: '#0B132B', dark: '#070F22', green: '#2A7C13', professional: '#0F172A' };
 
   // Any stored value that is not a known theme resolves to navy.
   function resolveTheme(stored) {
