@@ -1,20 +1,23 @@
 {
- "dependencies": {
-  "bcryptjs": "^2.4.3",
-  "jsonwebtoken": "^9.0.2",
-  "mysql2": "^3.11.0",
-  "next": "^15.3.0",
-  "react": "^19.0.0",
-  "react-dom": "^19.0.0"
- },
- "description": "CricMan — cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with MySQL, Apache and PM2.",
- "name": "cricman",
- "private": true,
- "scripts": {
-  "build": "next build",
-  "dev": "next dev",
-  "start": "next start",
-  "test": "node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/mysqldb.test.js && node tests/nextapi.test.js && node tests/theme.test.js"
- },
- "version": "9.2.0"
+  "name": "cricman",
+  "version": "9.3.0",
+  "private": true,
+  "description": "CricMan \u2014 cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with MySQL, Apache and PM2.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "start": "next start",
+    "test": "node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/mysqldb.test.js && node tests/nextapi.test.js && node tests/theme.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.25.0",
+    "next": "^16.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
 }

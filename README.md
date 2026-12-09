@@ -1,6 +1,6 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.2.0 (Next.js + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.2.0)
+**Version:** v9.3.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.2.0). v9.3.0 moves to Next.js 16.5.1 ahead of the 15 Dec 2026 Next.js security release (patches land on the 16.5.x line) and raises the mysql2 floor to ^3.25.0; no code changes were needed — build and the full test suite pass unchanged. Requires Node.js ≥22.
 
 ![CricMan logo](public/logo.svg)
 
