@@ -100,6 +100,11 @@ html[data-theme="green"] {
   --picker-active-bg: #FFFFFF; --picker-active-text: #2A7C13; --picker-line: rgba(255,255,255,.4);
 }
 
+/* Chart tokens (Manhattan + worm; series 1 = innings 1, series 2 = innings 2) */
+:root, html[data-theme="navy"] { --chart-1: #3A506B; --chart-2: #B7791F; --chart-wicket: #B3261E; }
+html[data-theme="dark"] { --chart-1: #7FA3C7; --chart-2: #E3B341; --chart-wicket: #F2B8B5; }
+html[data-theme="green"] { --chart-1: #2A7C13; --chart-2: #B7791F; --chart-wicket: #B3261E; }
+
 html, body { margin: 0; padding: 0; }
 body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   background: var(--bg); color: var(--ink); line-height: 1.45; }
@@ -221,6 +226,35 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .ball-chip.boundary { background: var(--chip-boundary-bg); color: var(--chip-boundary-text); } .ball-chip.wicket { background: var(--live-bg); color: var(--live-text); }
 .over-line { margin: .3rem 0; }
 
+/* Match charts (Manhattan + worm, SVG from js/charts.js) */
+.charts-card h4 { margin: .9rem 0 .3rem; font-size: .95rem; }
+.chart-svg { display: block; width: 100%; height: auto; }
+.chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: .2rem 0 .4rem; font-size: .88rem; font-weight: 600; }
+.chart-legend-item { display: inline-flex; align-items: center; gap: .4rem; }
+.chart-swatch { width: .9rem; height: .9rem; border-radius: 3px; flex: none; }
+.chart-swatch.chart-series-1 { background: var(--chart-1); }
+.chart-swatch.chart-series-2 { background: var(--chart-2); }
+.chart-bar.chart-series-1 { fill: var(--chart-1); }
+.chart-bar.chart-series-2 { fill: var(--chart-2); }
+.chart-bar-partial { opacity: .5; stroke: var(--ink); stroke-width: .6; stroke-dasharray: 3 2; }
+.chart-worm-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart-worm-line.chart-series-1 { stroke: var(--chart-1); }
+.chart-worm-line.chart-series-2 { stroke: var(--chart-2); }
+.chart-end-label { font-size: 11px; font-weight: 700; }
+.chart-end-label.chart-series-1 { fill: var(--chart-1); }
+.chart-end-label.chart-series-2 { fill: var(--chart-2); }
+.chart-wicket-dot { fill: var(--chart-wicket); stroke: var(--card); stroke-width: 1; }
+.chart-wicket-text { fill: var(--chart-wicket); font-size: 9px; font-weight: 700; }
+.chart-grid { stroke: var(--line); stroke-width: 1; }
+.chart-axis { stroke: var(--muted); stroke-width: 1; }
+.chart-axis-text { fill: var(--muted); font-size: 10px; }
+.chart-axis-title { fill: var(--muted); font-size: 10px; font-weight: 600; }
+.chart-bar-value { fill: var(--ink); font-size: 9px; font-weight: 600; }
+.chart-target-line { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart-target-text { fill: var(--muted); font-size: 10px; font-weight: 700; }
+.chart-data { margin-top: .8rem; }
+.chart-data summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+
 /* Scoring pad — big, thumb-friendly */
 .score-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: .8rem 0; }
 .score-btn { font-size: 1.5rem; font-weight: 800; padding: 1rem .4rem; border-radius: 14px; border: 2px solid var(--line);
@@ -269,6 +303,7 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
     --badge-src-match-bg: #E9E7D2; --badge-src-default-bg: #EDEDE3; --badge-src-default-text: #546A84;
     --picker-bg: rgba(255,255,255,.10); --picker-text: #F0EFE0;
     --picker-active-bg: #F0EFE0; --picker-active-text: #0B132B; --picker-line: rgba(240,239,224,.35);
+    --chart-1: #3A506B; --chart-2: #B7791F; --chart-wicket: #B3261E;
   }
   .site-header, .site-footer, .no-print, .btn, .tabs, #toast-root, .modal-backdrop, .brand-hero, .theme-picker { display: none !important; }
   body { background: #fff; }

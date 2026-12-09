@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.4.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.3.0). Requires Node.js ≥22.
+**Version:** v9.5.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.4.0). Requires Node.js ≥22.
+
+**What's new in v9.5.0:** Match charts on every match page. A **Manhattan chart** shows runs per over for both innings (dots mark overs where a wicket fell; the over in progress is drawn lighter and updates ball by ball), and a **worm chart** shows cumulative runs over by over with wicket dots, final-score labels, and a dashed target line during a chase. Charts appear under the scorecards on the public match page and the scoring page, work in all three themes (Navy/Dark/Green) and in print, and include a runs-per-over table. They are derived from the stored ball events, so existing matches chart immediately with no data change; super-over innings are excluded, matching stats and NRR.
 
 **What's new in v9.4.0:** Super-over decider for tied matches. When a match ends tied, the scoring page offers a 1-over super over: the team that batted second bats first, each side nominates 3 batters (innings ends at 2 wickets), the chase stops as soon as the target is reached, and a tied super over repeats with the batting order alternating. Super-over runs/wickets never count in player stats, Man of the Match, or NRR; the result reads e.g. "Beta won the super over 12–9 (match tied 20–20)". Knockout matches (semi-final/final labels) prompt for the super over as the way to get a winner; any tied match can also simply be finished as tied. Undo/redo cross the super-over boundary like any innings break.
 

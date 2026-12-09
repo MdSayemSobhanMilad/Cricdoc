@@ -1941,6 +1941,23 @@
     return html;
   }
 
+  // Match charts (Manhattan + worm) over the regulation innings.
+  // Super-over innings are excluded, matching stats/NRR treatment;
+  // the worm draws the innings-2 target when one is set.
+  function matchChartsSectionHTML(t, m, score) {
+    if (typeof Charts === 'undefined' || !score || !score.innings) return '';
+    var reg = score.innings.filter(function (inn) { return !Scoring.isSuperOverInnings(inn); });
+    if (!reg.length) return '';
+    var labels = reg.map(function (inn) { return teamName(t, inn.battingTeamId); });
+    var innings = reg.map(function (inn, i) {
+      var label = labels[i];
+      if (labels.indexOf(label) !== labels.lastIndexOf(label)) label += ' (innings ' + (i + 1) + ')';
+      return { label: label, state: replayInnings(t, m, inn) };
+    });
+    var target = reg.length > 1 ? reg[1].target : null;
+    return Charts.matchChartsHTML(innings, { target: target == null ? null : target });
+  }
+
   function viewMatch(app, id) {
     var m = Storage.getMatch(id);
     if (!m) { app.innerHTML = '<div class="empty"><h2>Match not found</h2></div>'; return; }
@@ -1983,6 +2000,7 @@
       if (soSums.length) {
         html += '<p class="small muted">Super-over runs do not count in player stats, awards or NRR.</p>';
       }
+      html += matchChartsSectionHTML(t, m, score);
       html += '<p class="small muted">Last updated by ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) +
         (m.status === 'live' ? ' · This page updates automatically as the scorer enters balls.' : '') + '</p>';
     }
@@ -2185,6 +2203,7 @@
       html += '<h2>' + esc(inningsTitle(t, score.innings[pi], pi)) + '</h2>' +
         inningsScorecardHTML(t, m, score.innings[pi], replayInnings(t, m, score.innings[pi]));
     }
+    html += matchChartsSectionHTML(t, m, score);
     app.innerHTML = html;
 
     function refreshAfterSave() {
