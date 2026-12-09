@@ -141,8 +141,28 @@
       '</tbody></table></div></div>';
   }
 
+  /*
+   * directedShots(state) -> [{ playerId, zoneId, label, angle, runs }]
+   * in ball order — the per-shot feed the wagon wheel draws from.
+   * Only balls with a recorded direction appear; legacy balls are
+   * skipped exactly as in summarizeDirections.
+   */
+  function directedShots(state) {
+    var byId = {};
+    zones().forEach(function (z) { byId[z.id] = z; });
+    var out = [];
+    ((state && state.balls) || []).forEach(function (b) {
+      var zoneId = ballZone(b);
+      if (!zoneId || !b.strikerId) return;
+      out.push({ playerId: b.strikerId, zoneId: zoneId, label: byId[zoneId].label,
+        angle: byId[zoneId].angle, runs: ballBatterRuns(b) });
+    });
+    return out;
+  }
+
   var api = { zones: zones, isValidZone: isValidZone, zoneLabel: zoneLabel,
     summarizeDirections: summarizeDirections, lastShot: lastShot,
+    directedShots: directedShots,
     shotDirectionHTML: shotDirectionHTML };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

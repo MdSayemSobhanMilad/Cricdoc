@@ -1943,6 +1943,10 @@
       var sdHTML = ShotDirection.shotDirectionHTML(state, state.config.playerNames || {});
       if (sdHTML) html += '<h3>Shot directions</h3>' + sdHTML;
     }
+    if (typeof WagonWheel !== 'undefined') {
+      var wwHTML = WagonWheel.wagonWheelHTML(state, state.config.playerNames || {});
+      if (wwHTML) html += '<h3>Wagon wheels</h3>' + wwHTML;
+    }
     html += '</div>';
     return html;
   }

@@ -204,6 +204,35 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 @media (min-width: 720px) { .zone-pad { grid-template-columns: repeat(4, 1fr); } }
 .shotdir-summary { margin-top: .4rem; }
 
+/* Wagon wheels (FR-SCO-24…26) — SVG shot maps from shot directions */
+.wagon-wheels { margin-top: .4rem; }
+.wagon-svg { display: block; width: 100%; height: auto; }
+.wagon-team { max-width: 26rem; margin: .4rem auto; text-align: center; }
+.wagon-team h4, .wagon-card h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: .4rem 0 .2rem; }
+.wagon-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-top: .6rem; }
+@media (min-width: 640px) { .wagon-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 980px) { .wagon-grid { grid-template-columns: repeat(3, 1fr); } }
+.wagon-card { border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem; background: var(--card); text-align: center; }
+.wagon-empty { max-width: 22rem; margin: .4rem auto; text-align: center; }
+.wagon-boundary { fill: var(--surface-alt); stroke: var(--muted); stroke-width: 1.5; }
+.wagon-inner { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 3; }
+.wagon-divider { stroke: var(--line); stroke-width: 1; }
+.wagon-pitch { fill: var(--card); stroke: var(--muted); stroke-width: 1; }
+.wagon-crease { stroke: var(--muted); stroke-width: 1; }
+.wagon-centre { fill: var(--ink); }
+.wagon-zone-label { fill: var(--muted); font-size: 10px; font-weight: 600; }
+.wagon-shot { stroke-linecap: round; }
+.wagon-shot.wagon-shot-run { stroke: var(--muted); stroke-width: 1.5; opacity: .75; }
+.wagon-shot.wagon-shot-four { stroke: var(--chart-1); stroke-width: 2.5; }
+.wagon-shot.wagon-shot-six { stroke: var(--chart-2); stroke-width: 3; }
+.wagon-shot-dot.wagon-shot-four { fill: var(--chart-1); }
+.wagon-shot-dot.wagon-shot-six { fill: var(--chart-2); }
+.wagon-swatch { width: 1.1rem; height: .22rem; border-radius: 2px; flex: none; }
+.wagon-swatch.wagon-shot-six { background: var(--chart-2); }
+.wagon-swatch.wagon-shot-four { background: var(--chart-1); }
+.wagon-swatch.wagon-shot-run { background: var(--muted); }
+.wagon-legend { justify-content: center; }
+
 /* Modal + toast */
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-end; justify-content: center; z-index: 100; }
 @media (min-width: 720px) { .modal-backdrop { align-items: center; } }
