@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.7.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.6.0). Requires Node.js ≥22.
+**Version:** v9.8.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.7.0). Requires Node.js ≥22.
+
+**What's new in v9.8.0:** Shot-direction capture. After a scoring shot (runs off the bat, including no-ball bat runs and overthrows), the scoring page offers one optional tap: where did the shot go — Straight, Cover, Point, Third Man, Fine Leg, Square Leg, Mid Wicket or Long On — with a Skip button to record the ball without a direction, and a "Shot direction: On/Off" toggle on the Ball card if you prefer to score at full speed. The direction is stored on the ball, shown in the "Last shot" line on the scoring page, as a marker/tooltip on ball-by-ball chips, and as a per-batter "Shot directions" summary (shots and runs by zone) on the scorecard once any direction is recorded. It never affects the score, stats or NRR, and existing matches load unchanged (directions simply start from your next scored shot). This is the groundwork for wagon wheels.
 
 **What's new in v9.7.0:** The **Professional** theme is now the app's only theme. The Navy/Dark/Green themes and the header theme picker are removed — every screen, chart and printed scorecard uses the Professional look, and the navbar is now a professional blue (`#1E40AF`, lighter than the previous ink header) with white text. The Professional logo is the standard logo everywhere. If your browser still has an old theme choice stored, it is simply ignored; no data or settings change.
 
@@ -417,7 +419,7 @@ matches between the tied teams).
 | `cricket_meta` | `{seedVersion, seededAt?, migratedAt?}` — seed generation marker (v2 = fresh start; drives the one-time demo-data cleanup on upgrade) |
 | `cricket_session` (sessionStorage) | `{userId}` |
 
-Ball event: `{batRuns, extraType: null|'wide'|'noball'|'bye'|'legbye'|'overthrow', extraRuns, wicket: null|{type, outPlayerId, outEnd, fielderId}, bowlerId, strikerId, nonStrikerId}`.
+Ball event: `{batRuns, extraType: null|'wide'|'noball'|'bye'|'legbye'|'overthrow', extraRuns, wicket: null|{type, outPlayerId, outEnd, fielderId}, shotDirection: null|zoneId, bowlerId, strikerId, nonStrikerId}` (`shotDirection` is the optional 8-zone shot direction from v9.8.0; older balls simply have none).
 Swap event (Swap batters button): `{type:'swap', at}` — exchanges striker/non-striker ends on replay; not a legal ball. `ballCount` counts balls only; undo resets the match to *upcoming* only when no events (balls or swaps) remain.
 
 ## File structure
@@ -477,9 +479,10 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all twelve suites (296 tests): scoring (20), storage (36), stats (7),
+runs all thirteen suites (311 tests): scoring (20), storage (36), stats (7),
 superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
-charts (12 — Manhattan/worm derivation and SVG), scroll (5), pdf (7),
+charts (12 — Manhattan/worm derivation and SVG),
+shotdirection (15 — 8-zone model, qualifying balls, normalization, summaries, undo/redo), scroll (5), pdf (7),
 theme (12 — single Professional theme: no picker, blue navbar, logo, contrast), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests

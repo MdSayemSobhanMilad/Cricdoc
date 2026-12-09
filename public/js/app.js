@@ -1890,7 +1890,9 @@
         '<div class="ball-chips">' + ov.map(function (b) {
           var d = b.computed ? b.computed.description : '?';
           var cls = b.wicket && b.wicket.type !== 'retiredhurt' ? ' wicket' : (d === '4' || d === '6' ? ' boundary' : '');
-          return '<span class="ball-chip' + cls + '">' + esc(d) + '</span>';
+          var zone = Scoring.shotZoneLabel(b.shotDirection);
+          if (zone) cls += ' direction';
+          return '<span class="ball-chip' + cls + '"' + (zone ? ' title="' + esc(d + ' · ' + zone) + '"' : '') + '>' + esc(d) + '</span>';
         }).join('') + '</div></div>';
     }).reverse().join('');
   }
@@ -1937,6 +1939,10 @@
       }).join(' · ') + '</p>';
     }
     html += '<h3>Ball by ball</h3>' + overHistoryHTML(state);
+    if (typeof ShotDirection !== 'undefined') {
+      var sdHTML = ShotDirection.shotDirectionHTML(state, state.config.playerNames || {});
+      if (sdHTML) html += '<h3>Shot directions</h3>' + sdHTML;
+    }
     html += '</div>';
     return html;
   }
@@ -2051,7 +2057,7 @@
   }
 
   /* ---------- Live scoring ---------- */
-  var scoringSession = null; // {matchId, loadedUpdatedAt, pickedBatterId, pickedBowlerId, inn2Order}
+  var scoringSession = null; // {matchId, loadedUpdatedAt, pickedBatterId, pickedBowlerId, inn2Order, shotPrompt}
 
   // Unlimited undo/redo while live: Undo removes one ball per tap, all
   // the way back to ball zero (crossing innings boundaries); Redo
@@ -2108,7 +2114,7 @@
     }
     if (!scoringSession || scoringSession.matchId !== m.id) {
       var s0 = Storage.loadScore(m.id);
-      scoringSession = { matchId: m.id, loadedUpdatedAt: s0 ? s0.updatedAt : null, pickedBatterId: null, pickedBowlerId: null, inn2Order: null };
+      scoringSession = { matchId: m.id, loadedUpdatedAt: s0 ? s0.updatedAt : null, pickedBatterId: null, pickedBowlerId: null, inn2Order: null, shotPrompt: true };
     }
     var loaded = loadScoringState(t, m);
     var score = loaded.score, state = loaded.state, innMeta = loaded.innMeta;
@@ -2133,6 +2139,10 @@
       (state.currentOver.descriptions.length ? state.currentOver.descriptions.map(function (d) {
         return '<span class="ball-chip' + (d.indexOf('W') === 0 ? ' wicket' : (d === '4' || d === '6' ? ' boundary' : '')) + '">' + esc(d) + '</span>';
       }).join('') : '<span class="small muted">This over: —</span>') + '</div>' +
+      (typeof ShotDirection !== 'undefined' && ShotDirection.lastShot(state)
+        ? '<div class="small muted" style="margin-top:.4rem">Last shot: ' + esc(ShotDirection.lastShot(state).description) +
+          ' · ' + esc(ShotDirection.lastShot(state).label) + ' — ' + esc(playerName(t, ShotDirection.lastShot(state).playerId)) + '</div>'
+        : '') +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
       // the crease (incl. while choosing the next bowler); hidden while
@@ -2181,6 +2191,9 @@
     } else {
       var ex = settings.extrasEnabled || {};
       html += '<div class="card"><h2 style="margin-top:0">Ball</h2>' +
+        '<div class="row" style="margin-bottom:.6rem"><button class="btn btn-sm" type="button" id="btn-shotdir-toggle" aria-pressed="' +
+        (scoringSession.shotPrompt ? 'true' : 'false') + '">Shot direction: ' + (scoringSession.shotPrompt ? 'On' : 'Off') + '</button>' +
+        '<span class="small muted">After a scoring shot, tap where it went (optional — Skip is always there).</span></div>' +
         '<div class="score-pad">' +
         [0, 1, 2, 3].map(function (r) { return '<button class="score-btn" type="button" data-runs="' + r + '">' + r + '</button>'; }).join('') +
         '<button class="score-btn boundary" type="button" data-runs="' + settings.boundaryFourRuns + '">' + settings.boundaryFourRuns + '</button>' +
@@ -2237,7 +2250,8 @@
       var res = Scoring.applyBall(cur.state, ball);
       if (!res.ok) return toast(res.error, 'error');
       var intent = { batRuns: ball.batRuns || 0, extraType: ball.extraType || null, extraRuns: ball.extraRuns || 0,
-        wicket: ball.wicket || null, bowlerId: ball.bowlerId, strikerId: ball.strikerId, nonStrikerId: ball.nonStrikerId,
+        wicket: ball.wicket || null, shotDirection: ball.shotDirection || null,
+        bowlerId: ball.bowlerId, strikerId: ball.strikerId, nonStrikerId: ball.nonStrikerId,
         inningsIndex: cur.score ? cur.score.currentInnings : 0 };
       // scoreBall persists the ball and clears the redo stack (a new
       // ball diverges from any undone timeline).
@@ -2258,9 +2272,45 @@
     }
     function baseBall() {
       var cur = loadScoringState(t, Storage.getMatch(m.id));
-      return { batRuns: 0, extraType: null, extraRuns: 0, wicket: null,
+      return { batRuns: 0, extraType: null, extraRuns: 0, wicket: null, shotDirection: null,
         bowlerId: cur.state.bowlerId, strikerId: cur.state.strikerId, nonStrikerId: cur.state.nonStrikerId };
     }
+    // Shot-direction capture (FR-SCO-21): after a scoring shot, offer
+    // one optional zone tap before the ball is saved. Skip records
+    // the ball without a direction; Cancel records nothing. When the
+    // scorer turned the prompt off, or the ball does not qualify
+    // (dot, wide, bye, leg-bye, wicket), the ball saves immediately.
+    function withShotDirection(ball) {
+      if (!scoringSession.shotPrompt || !Scoring.shotDirectionQualifies(ball)) {
+        ball.shotDirection = null; applyAndSave(ball); return;
+      }
+      var runs = Scoring.batterRunsOf(ball);
+      openModal('<h3>Shot direction</h3>' +
+        '<p class="small muted">' + esc(playerName(t, ball.strikerId)) + ' scored ' + runs +
+        ' — where did the shot go? Optional: tap a zone, or Skip to record without one.</p>' +
+        '<div class="zone-pad">' +
+        Scoring.SHOT_ZONES.map(function (z) {
+          return '<button class="zone-btn" type="button" data-zone="' + z.id + '">' + esc(z.label) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:1rem">' +
+        '<button class="btn" type="button" id="sd-cancel">Cancel ball</button>' +
+        '<button class="btn btn-primary" type="button" id="sd-skip">Skip — record ball</button></div>');
+      $all('[data-zone]').forEach(function (btn) {
+        btn.onclick = function () {
+          ball.shotDirection = btn.getAttribute('data-zone');
+          closeModal(); applyAndSave(ball);
+        };
+      });
+      $('#sd-skip').onclick = function () { ball.shotDirection = null; closeModal(); applyAndSave(ball); };
+      $('#sd-cancel').onclick = closeModal;
+    }
+    var bsd = $('#btn-shotdir-toggle');
+    if (bsd) bsd.onclick = function () {
+      scoringSession.shotPrompt = !scoringSession.shotPrompt;
+      bsd.textContent = 'Shot direction: ' + (scoringSession.shotPrompt ? 'On' : 'Off');
+      bsd.setAttribute('aria-pressed', scoringSession.shotPrompt ? 'true' : 'false');
+      toast('Shot-direction prompt ' + (scoringSession.shotPrompt ? 'on — you will be asked after scoring shots.' : 'off — balls record immediately.'));
+    };
 
     var bsw = $('#btn-swap');
     if (bsw) bsw.onclick = async function () {
@@ -2297,10 +2347,10 @@
       render();
     };
     $all('[data-runs]', app).forEach(function (btn) {
-      btn.onclick = function () { var b = baseBall(); b.batRuns = Number(btn.getAttribute('data-runs')); applyAndSave(b); };
+      btn.onclick = function () { var b = baseBall(); b.batRuns = Number(btn.getAttribute('data-runs')); withShotDirection(b); };
     });
     $all('[data-extra]', app).forEach(function (btn) {
-      btn.onclick = function () { extraModal(btn.getAttribute('data-extra'), t, m, baseBall, applyAndSave); };
+      btn.onclick = function () { extraModal(btn.getAttribute('data-extra'), t, m, baseBall, withShotDirection); };
     });
     var bw = $('#btn-wicket');
     if (bw) bw.onclick = function () { wicketModal(t, m, baseBall, applyAndSave); };
@@ -2598,7 +2648,9 @@
     };
   }
 
-  function extraModal(type, t, m, baseBall, applyAndSave) {
+  // recordBall is withShotDirection: no-ball/overthrow balls with
+  // bat runs get the optional direction tap before saving.
+  function extraModal(type, t, m, baseBall, recordBall) {
     var settings = effSettings(t, m);
     var fields = '';
     if (type === 'wide') {
@@ -2623,7 +2675,7 @@
       b.extraType = type;
       b.extraRuns = Math.max(0, Number(($('#ex-extra') || {}).value || 0));
       if ($('#ex-bat')) b.batRuns = Math.max(0, Number($('#ex-bat').value || 0));
-      closeModal(); applyAndSave(b);
+      closeModal(); recordBall(b);
     };
   }
 

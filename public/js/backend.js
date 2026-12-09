@@ -516,6 +516,7 @@
     var ball = { batRuns: intent.batRuns || 0, extraType: intent.extraType || null,
       extraRuns: intent.extraRuns || 0, wicket: intent.wicket || null,
       bowlerId: intent.bowlerId, strikerId: intent.strikerId, nonStrikerId: intent.nonStrikerId };
+    ball.shotDirection = Scoring.normalizeShotDirection(intent.shotDirection, ball);
     var res = Scoring.applyBall(state, ball);
     if (!res.ok) return { ok: false, error: res.error };
     return { ok: true, storedBall: ball, description: res.computed.description };
@@ -729,6 +730,7 @@
         var stored = { batRuns: intent.batRuns || 0, extraType: intent.extraType || null,
           extraRuns: intent.extraRuns || 0, wicket: intent.wicket || null,
           bowlerId: intent.bowlerId, strikerId: intent.strikerId, nonStrikerId: intent.nonStrikerId };
+        stored.shotDirection = Scoring.normalizeShotDirection(intent.shotDirection, stored);
         return resolved(Storage.appendBall(matchId, stored, userId));
       }
       return scoreTransform(matchId, function (score, redo, match) {

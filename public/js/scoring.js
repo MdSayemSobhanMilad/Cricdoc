@@ -17,8 +17,15 @@
  *   extraRuns: number,                     // runs beyond penalty / beyond batRuns, per type
  *   wicket: null|{ type:'bowled'|'caught'|'lbw'|'runout'|'stumped'|'hitwicket'|'retiredhurt',
  *                  outPlayerId, outEnd:'striker'|'nonstriker', fielderId? },
+ *   shotDirection: null|zoneId,            // optional: where a scoring shot went
+ *                                          // (see SHOT_ZONES; FR-SCO-21…23)
  *   bowlerId, strikerId, nonStrikerId      // snapshot at ball start
  * }
+ *
+ * shotDirection is OPTIONAL metadata: balls saved before v9.8.0 have
+ * no such field and replay unchanged. It never affects runs, wickets,
+ * strike rotation, stats or NRR — it only records where a scoring
+ * shot went, for shot-direction summaries and the wagon wheel.
  *
  * The event log may also contain NON-BALL swap events (scorer pressed
  * "Swap batters"): { type:'swap', at:ISO }. A swap exchanges the
@@ -43,6 +50,60 @@
   'use strict';
 
   var BOWLER_WICKET_TYPES = { bowled: 1, caught: 1, lbw: 1, stumped: 1, hitwicket: 1 };
+
+  /* ---------------- Shot direction (FR-SCO-21…23) ----------------
+   * Eight named field zones a scoring shot can be tapped into after
+   * the ball. `angle` is degrees clockwise from straight (0 = back
+   * past the bowler, 90 = point side, 270 = square-leg side) so the
+   * wagon wheel can place each zone on the ground. Zones are named
+   * field areas, so the scorer taps where the ball actually went.
+   */
+  var SHOT_ZONES = [
+    { id: 'straight', label: 'Straight', angle: 0 },
+    { id: 'cover', label: 'Cover', angle: 45 },
+    { id: 'point', label: 'Point', angle: 90 },
+    { id: 'third-man', label: 'Third Man', angle: 135 },
+    { id: 'fine-leg', label: 'Fine Leg', angle: 225 },
+    { id: 'square-leg', label: 'Square Leg', angle: 270 },
+    { id: 'mid-wicket', label: 'Mid Wicket', angle: 300 },
+    { id: 'long-on', label: 'Long On', angle: 340 }
+  ];
+  var SHOT_ZONE_IDS = {};
+  SHOT_ZONES.forEach(function (z) { SHOT_ZONE_IDS[z.id] = z; });
+
+  function isValidShotZone(zoneId) {
+    return typeof zoneId === 'string' && Object.prototype.hasOwnProperty.call(SHOT_ZONE_IDS, zoneId);
+  }
+  function shotZoneLabel(zoneId) {
+    return isValidShotZone(zoneId) ? SHOT_ZONE_IDS[zoneId].label : null;
+  }
+  // Runs credited to the batter off this ball (mirrors applyBall's
+  // accounting): bat runs on a normal/no-ball delivery, bat+overthrow
+  // runs on an overthrow, zero for wides/byes/leg-byes.
+  function batterRunsOf(ball) {
+    if (!ball) return 0;
+    var bat = ball.batRuns || 0, extra = ball.extraRuns || 0;
+    switch (ball.extraType || null) {
+      case 'wide': case 'bye': case 'legbye': return 0;
+      case 'overthrow': return bat + extra;
+      default: return bat; // normal + noball
+    }
+  }
+  // A direction can be captured only for a scoring shot: runs off
+  // the bat and no wicket on the ball. Dot balls, wides, byes,
+  // leg-byes and dismissal balls never qualify.
+  function shotDirectionQualifies(ball) {
+    if (!ball || ball.wicket) return false;
+    return batterRunsOf(ball) > 0;
+  }
+  // Keep a direction only when it is a known zone on a qualifying
+  // ball; anything else (missing, unknown, non-qualifying) becomes
+  // null, so hand-edited or legacy data can never break replay.
+  function normalizeShotDirection(zoneId, ball) {
+    if (!isValidShotZone(zoneId)) return null;
+    if (ball && !shotDirectionQualifies(ball)) return null;
+    return zoneId;
+  }
 
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
 
@@ -265,6 +326,7 @@
     var ball = clone(rawBall);
     ball.batRuns = ball.batRuns || 0; ball.extraRuns = ball.extraRuns || 0;
     ball.extraType = ball.extraType || null; ball.wicket = ball.wicket || null;
+    ball.shotDirection = normalizeShotDirection(ball.shotDirection, ball);
 
     // Replay support: fill pending slots from the ball snapshot.
     if (state.pendingBatterEnd) {
@@ -400,7 +462,7 @@
 
     // Record event with computed fields
     var computed = { totalRuns: total, isLegal: isLegal, wasFreeHit: wasFreeHit, penalty: penalty,
-      description: '' };
+      batterRuns: batterRuns, shotDirection: ball.shotDirection, description: '' };
     computed.description = ballDescription(ball, computed);
     ball.computed = computed;
     if (!overCompleted) state.currentOver.descriptions.push(computed.description);
@@ -666,7 +728,10 @@
     superOverFirstBattingTeamId: superOverFirstBattingTeamId,
     superOverRounds: superOverRounds, computeSuperOverOutcome: computeSuperOverOutcome,
     SUPER_OVER_OVERS: SUPER_OVER_OVERS, SUPER_OVER_MAX_WICKETS: SUPER_OVER_MAX_WICKETS,
-    SUPER_OVER_BATTERS: SUPER_OVER_BATTERS };
+    SUPER_OVER_BATTERS: SUPER_OVER_BATTERS,
+    SHOT_ZONES: SHOT_ZONES, isValidShotZone: isValidShotZone, shotZoneLabel: shotZoneLabel,
+    batterRunsOf: batterRunsOf, shotDirectionQualifies: shotDirectionQualifies,
+    normalizeShotDirection: normalizeShotDirection };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Scoring = api;
