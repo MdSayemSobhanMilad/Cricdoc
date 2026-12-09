@@ -48,14 +48,7 @@
   }
 
   function inningsState(match, innMeta, settings, playerNames) {
-    var state = Scoring.replay({
-      battingTeamId: innMeta.battingTeamId, bowlingTeamId: innMeta.bowlingTeamId,
-      battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
-      openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
-      openingBowlerId: innMeta.openingBowlerId,
-      settings: settings, target: innMeta.target == null ? null : innMeta.target,
-      playerNames: playerNames || {}
-    }, innMeta.balls || []);
+    var state = Scoring.replay(Scoring.configForInnings(innMeta, settings, playerNames || {}), innMeta.balls || []);
     if (innMeta.endedManually) {
       state.inningsEnded = true; state.endReason = 'declared';
       state.pendingBatterEnd = null; state.pendingBowler = false;
@@ -103,6 +96,8 @@
 
     var totalBalls = 0;
     ((score && score.innings) || []).forEach(function (inn) {
+      // Super-over balls never count toward player stats or awards.
+      if (Scoring.isSuperOverInnings(inn)) return;
       // Swap events are not balls bowled — they must not make a
       // ball-less match look played for MoM purposes.
       totalBalls += (inn.balls || []).filter(function (x) { return !Scoring.isSwapEvent(x); }).length;
@@ -256,6 +251,8 @@
       if (!score || !score.innings) return;
       var settings = effectiveSettings(m, { globalSettings: ctx.globalSettings, tournament: tournament, settings: ctx.settings });
       score.innings.forEach(function (inn) {
+        // Super-over innings are excluded from all tournament aggregates.
+        if (Scoring.isSuperOverInnings(inn)) return;
         var st = inningsState(m, inn, settings, playerNames);
         Object.keys(st.batting).forEach(function (pid) {
           var b = st.batting[pid];

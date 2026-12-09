@@ -7,9 +7,9 @@
 | Project | CricMan — cricket tournament & live scoring Next.js web app (vanilla-JS UI in public/) with MySQL server backend |
 | Author / Owner | Md Sayem Sobhan Milad |
 | Repository | https://github.com/MdSayemSobhanMilad/Cricdoc (standalone self-hosted project) |
-| Document version | 2.2.1 |
-| Date | 8 December 2026 |
-| Application version | v9.2.0 (three switchable themes — Navy default, Dark, Green — with a header theme picker, per-browser persistence and theme-matched logos; see FR-UI-01…04. Earlier: v9.1.1 light UI restored to the pre-v9.1.0 layout with the CricMan palette — navy #0B132B, slate #3A506B, cream #F0EFE0 — logo recolored to match; v9.1.0 CricMan rebrand: logo SVG mark with PNG/favicon derivatives, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
+| Document version | 2.3.0 |
+| Date | 9 December 2026 |
+| Application version | v9.4.0 (super-over decider for tied matches — see FR-SCO-14…17; v9.3.0 moved to Next.js 16.5.1 + mysql2 ^3.25.0; v9.2.0 three switchable themes — Navy default, Dark, Green — with a header theme picker, per-browser persistence and theme-matched logos; see FR-UI-01…04. Earlier: v9.1.1 light UI restored to the pre-v9.1.0 layout with the CricMan palette — navy #0B132B, slate #3A506B, cream #F0EFE0 — logo recolored to match; v9.1.0 CricMan rebrand: logo SVG mark with PNG/favicon derivatives, brand name CricMan in header/title/login/PDF footer; storage keys unchanged; v9.0.1 standalone cleanup; v9.0.0 Next.js + MySQL migration — see FR-API-15/16/17) |
 | Technology | Next.js 15 (App Router, JavaScript) serving a plain HTML5/CSS3/vanilla-JavaScript single-page UI preserved unchanged in `public/` (ES5-style UMD modules; no frontend framework rewrite, no external/CDN resources). Server code: Next.js route handler (`app/api/[...path]/route.js`) over `lib/` (dispatcher, handlers, MySQL data layer). Build: `npm run build`; run: `npm start` |
 | Data storage | Server mode: MySQL 8 (JSON documents) via the `mysql2` driver — self-hosted on the server (MySQL 8 reachable by `DATABASE_URL`); Local mode: browser `localStorage` (session in `sessionStorage`) |
 | Deployment | Self-hosted VPS (Ubuntu: Node.js + MySQL + Apache reverse proxy + PM2 + Let's Encrypt, `npm run build` then `npm start` — Appendix D) |
@@ -86,7 +86,7 @@ Out of scope: payments, messaging, ball-tracking/video features, and push-based 
 1. Project repository: https://github.com/MdSayemSobhanMilad/Cricdoc
 2. `README.md` in the repository (run instructions, schema, permission matrix).
 3. Source modules: frontend `public/js/scoring.js`, `public/js/points.js`, `public/js/settings.js`, `public/js/stats.js`, `public/js/storage.js`, `public/js/auth.js`, `public/js/permissions.js`, `public/js/scrollkeeper.js`, `public/js/pdf.js`, `public/js/config.js`, `public/js/backend.js`, `public/js/app.js` with `public/index.html` + `public/css/styles.css`; server API: one Next.js catch-all route handler (`app/api/[...path]/route.js`) adapting requests to the shared dispatcher `lib/dispatch.js`, plus `lib/db.js`, `lib/auth.js`, `lib/handlers.js`, `lib/http.js`; Next.js shell `app/layout.js`, `app/page.js`, `next.config.mjs`.
-4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js`, `tests/mysqldb.test.js`, `tests/nextapi.test.js`, `tests/theme.test.js` (267 automated tests).
+4. Test suites: `tests/scoring.test.js`, `tests/storage.test.js`, `tests/stats.test.js`, `tests/scroll.test.js`, `tests/pdf.test.js`, `tests/api.test.js`, `tests/backend-race.test.js`, `tests/mysqldb.test.js`, `tests/nextapi.test.js`, `tests/theme.test.js`, `tests/superover.test.js` (282 automated tests).
 5. Next.js 15 documentation (App Router route handlers, `next build`/`next start`) and MySQL 8 / `mysql2` driver documentation.
 
 ### 1.5 Document Conventions
@@ -261,6 +261,10 @@ Permission hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewe
 - **FR-SCO-11** — Innings shall end automatically on overs exhaustion, all-out (wickets = playersPerTeam − 1, with retired-hurt handling per FR-SCO-05), or target reached in innings 2; the system shall then switch innings or complete the match.
 - **FR-SCO-12** — Multi-scorer safety: the score record stores `updatedBy`/`updatedAt`. If the stored record changed since the scorer loaded it, the next ball/undo/redo shall be refused with a reload warning instead of overwriting. "Last updated by/at" shall be shown on scoring and public scorecards.
 - **FR-SCO-13** — The scoring page shall preserve the user's scroll position across ball entry, undo/redo, and live refreshes (the pad stays under the thumb); genuine navigation still starts at the top. Refreshes shall not destroy an open modal/picker.
+- **FR-SCO-14** — When a match ends tied, the scoring page shall offer a 1-over super over to decide it (knockout-labelled matches prompt for it as the way to obtain a winner); the scorer may instead finish the match as tied. The team that batted second in the match shall bat first in super-over round 1.
+- **FR-SCO-15** — Each super-over part shall be scored with the normal ball pad under super-over limits: exactly 3 nominated batters from the batting team's playing XI (striker, non-striker, next in), one bowler from the bowling XI, the innings ends at 2 wickets or 6 legal balls, and the second part ends as soon as its target (first part runs + 1) is reached. A tied super-over round shall offer a repeat round with the batting order alternated.
+- **FR-SCO-16** — Super-over innings shall be stored as flagged innings entries (`superOver`, round, part, per-innings overs/wicket limits) in the score record, so replay, undo/redo across the super-over boundary, multi-scorer safety, and scorecard/PDF display work exactly as for regulation innings. Existing saved scores without super-over fields shall keep loading unchanged.
+- **FR-SCO-17** — Super-over runs and wickets shall be excluded from player statistics, Man of the Match impact, tournament aggregates, and NRR. A decided super over shall make its winner the match winner (points as a win; NRR from the regulation innings only), and the result text shall record the super-over score and the tied regulation score (e.g. "Beta won the super over 12–9 (match tied 20–20)").
 
 ### 3.9 Undo & Redo (FR-UND)
 
@@ -552,7 +556,7 @@ Hierarchy: **Admin > Owner = Co-owner > Co-organizer > Scorer > Viewer > Public*
 
 ## 9. Verification & Validation
 
-Automated Node test suites (run: `npm run build` once, then `npm test`, or `node tests/<suite>.test.js` individually), 267 tests total, all passing at v9.2.0:
+Automated Node test suites (run: `npm run build` once, then `npm test`, or `node tests/<suite>.test.js` individually), 282 tests total, all passing at v9.4.0:
 
 | Suite | Tests | Coverage |
 |---|---|---|
@@ -565,6 +569,7 @@ Automated Node test suites (run: `npm run build` once, then `npm test`, or `node
 | `tests/backend-race.test.js` | 8 | Server session race (FR-API-03 guard): stale public state/changes/401 resolving after login leave the session intact (token, currentUser, private data); genuine expiry with the current token still fires authLost; superseded-token 401 ignored; login resolving after logout discarded. Deterministic deferred-fetch harness over the real `js/backend.js` |
 | `tests/nextapi.test.js` | 12 | Next.js production server (FR-API-15/16): spawns `next start` (PORT env, memory demo mode) — SPA served at `/` via the rewrite, `/js/backend.js` asset, health before setup, setup token guard (403) + seeding, admin login, authenticated state, tournament + match + score round-trip, stale-score 409, `/api/changes` watermark 200, `.env` not served (404), unknown API path 404 JSON |
 | `tests/mysqldb.test.js` | 15 | MySQL data layer (FR-API-17): mysqlSql shim `?`-placeholder order/rows+header passthrough, createMysqlDb over a fake pool (MySQL DDL shape — JSON columns, TINYINT(1), VARCHAR(30) timestamps, inline indexes; information_schema init check; TINYINT→boolean mapping; JSON string/object handling; ON DUPLICATE KEY UPDATE upserts; affectedRows version-conflict paths for putScore/deleteScore; reserved `key`/`value` meta columns; pool exposure) |
+| `tests/superover.test.js` | 15 | Super over (FR-SCO-14…17): meta validation, 2-wicket/6-ball/target endings, regulation-limit isolation, batting-order alternation, outcome (decided/tied-repeat/in-progress), stats + tournament-aggregate exclusion, points/NRR treatment, undo/redo across the super-over boundary, legacy-score replay |
 | `tests/theme.test.js` | 10 | Theme switcher (FR-UI-01…04): theme list/order, storage key, `resolveTheme` keeps navy/dark/green and defaults unknown/missing values to navy, per-theme logo mapping with navy fallback |
 
 Integration verification at v8 (beyond the unit suites): (a) an HTTP smoke test driving the real route modules over HTTP against the in-memory DB — health/setup gating, login, tournament + assignments, match start, two scorers racing (stale write 409 → refetch → recompute → no ball lost), public state, changes watermark, finish lock, export, lazy completed-score fetch (25/25 checks); (b) a two-device jsdom test loading the real frontend against the real API — server detection + badge, UI login/tournament/bulk-players/fixtures/setup/start, scoring, a second public device seeing the live score and polling updates, a second scorer's stale ball refused without loss or double-count, fresh ball applied, cross-device undo visibility (18/18 checks); (c) a local-mode jsdom test confirming unchanged local behavior (12/12 checks). At v9.0.0, a real-MySQL integration check ran the built Next.js server (`next start`) against a live MySQL-compatible server (MariaDB 10.11 test engine; SQL targets MySQL 8 semantics — no `RETURNING`) through the `mysql2` driver (FR-API-17): health before/after setup, setup seeding, admin login, authenticated state, tournament + match creation, version-checked score write/read round-trip, stale-write 409, `/api/changes` watermark 200, score + tournament persistence across a server restart, and schema shape (9 tables, seeded admin row with `active=1`, JSON document columns) — 17/17 checks. Earlier jsdom smoke tests covered the v6 flows (standalone creation → players → setup → scoring → swap/undo → delete-match prominence and cascades).
@@ -631,7 +636,7 @@ public/js/pdf.js            Hand-written PDF scorecard generator (pure)
 public/js/config.js         Backend config (API base, probe timeout, poll interval)
 public/js/backend.js        Local/server backend: mode detect, cache + polling, version-checked writes
 public/js/app.js            Router, views, scoring UI, toasts/modals
-tests/*.test.js             267 Node tests (10 suites)
+tests/*.test.js             282 Node tests (11 suites)
 package.json                Next.js + dependencies (next, react, mysql2, bcryptjs, jsonwebtoken); scripts dev/build/start/test
 .env.example                Environment template (placeholders only)
 DEPLOYMENT.md               VPS deployment guide (Next.js build + MySQL + Apache + PM2 + HTTPS)

@@ -485,12 +485,7 @@
     var innMeta = score.innings[score.currentInnings];
     var names = {};
     (t.players || []).forEach(function (p) { names[p.id] = p.name; });
-    var config2 = { battingTeamId: innMeta.battingTeamId, bowlingTeamId: innMeta.bowlingTeamId,
-      battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
-      openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
-      openingBowlerId: innMeta.openingBowlerId,
-      settings: Settings.effective(cache.settings, t, match),
-      target: innMeta.target == null ? null : innMeta.target, playerNames: names };
+    var config2 = Scoring.configForInnings(innMeta, Settings.effective(cache.settings, t, match), names);
     var state = Scoring.replay(config2, innMeta.balls || []);
     if (innMeta.endedManually) {
       state.inningsEnded = true; state.endReason = 'declared';
@@ -753,12 +748,7 @@
         var innMeta = score.innings[score.currentInnings];
         var names = {};
         (t.players || []).forEach(function (p) { names[p.id] = p.name; });
-        var state = Scoring.replay({ battingTeamId: innMeta.battingTeamId, bowlingTeamId: innMeta.bowlingTeamId,
-          battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
-          openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
-          openingBowlerId: innMeta.openingBowlerId,
-          settings: Settings.effective(cache.settings, t, match),
-          target: innMeta.target == null ? null : innMeta.target, playerNames: names }, innMeta.balls || []);
+        var state = Scoring.replay(Scoring.configForInnings(innMeta, Settings.effective(cache.settings, t, match), names), innMeta.balls || []);
         if (innMeta.endedManually) {
           state.inningsEnded = true; state.endReason = 'declared';
           state.pendingBatterEnd = null; state.pendingBowler = false;
@@ -906,6 +896,41 @@
         s.innings.push(meta);
         s.currentInnings = 1;
         return { newScore: s, newRedo: [], target: meta.target };
+      });
+    },
+    // Append one super-over innings (part 1 or 2 of a round). buildMeta
+    // runs against the freshest score and returns a Scoring.buildSuperOverMeta
+    // result; it may throw a scorer-readable validation error.
+    startSuperOverInnings: function (matchId, buildMeta, userId) {
+      if (!isServer()) {
+        var sc = Storage.loadScore(matchId);
+        if (!sc) return resolved({ ok: false, reason: 'no-score' });
+        var meta;
+        try { meta = buildMeta(sc); } catch (e) { return resolved({ ok: false, error: e.message }); }
+        if (!Scoring.isSuperOverInnings(meta)) return resolved({ ok: false, error: 'Not a super-over innings.' });
+        var dup = sc.innings.some(function (i) {
+          return Scoring.isSuperOverInnings(i) && i.superOverRound === meta.superOverRound && i.superOverPart === meta.superOverPart;
+        });
+        if (dup) return resolved({ ok: false, reason: 'already-started' });
+        sc.innings.push(meta);
+        sc.currentInnings = sc.innings.length - 1;
+        Storage.clearRedo(matchId);
+        Storage.saveScore(sc, userId);
+        return resolved({ ok: true, target: meta.target, round: meta.superOverRound, part: meta.superOverPart });
+      }
+      return scoreTransform(matchId, function (score) {
+        if (!score || !score.innings || score.innings.length < 2) return { ok: false, reason: 'no-score' };
+        var meta;
+        try { meta = buildMeta(clone(score)); } catch (e) { return { ok: false, error: e.message }; }
+        if (!Scoring.isSuperOverInnings(meta)) return { ok: false, error: 'Not a super-over innings.' };
+        var dup = score.innings.some(function (i) {
+          return Scoring.isSuperOverInnings(i) && i.superOverRound === meta.superOverRound && i.superOverPart === meta.superOverPart;
+        });
+        if (dup) return { ok: false, reason: 'already-started' };
+        var s = clone(score);
+        s.innings.push(meta);
+        s.currentInnings = s.innings.length - 1;
+        return { newScore: s, newRedo: [], target: meta.target, round: meta.superOverRound, part: meta.superOverPart };
       });
     },
     finishMatch: function (matchId, compute, userId) {

@@ -1,6 +1,10 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.3.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.2.0). v9.3.0 moves to Next.js 16.5.1 ahead of the 15 Dec 2026 Next.js security release (patches land on the 16.5.x line) and raises the mysql2 floor to ^3.25.0; no code changes were needed — build and the full test suite pass unchanged. Requires Node.js ≥22.
+**Version:** v9.4.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.3.0). Requires Node.js ≥22.
+
+**What's new in v9.4.0:** Super-over decider for tied matches. When a match ends tied, the scoring page offers a 1-over super over: the team that batted second bats first, each side nominates 3 batters (innings ends at 2 wickets), the chase stops as soon as the target is reached, and a tied super over repeats with the batting order alternating. Super-over runs/wickets never count in player stats, Man of the Match, or NRR; the result reads e.g. "Beta won the super over 12–9 (match tied 20–20)". Knockout matches (semi-final/final labels) prompt for the super over as the way to get a winner; any tied match can also simply be finished as tied. Undo/redo cross the super-over boundary like any innings break.
+
+**What's new in v9.3.0:** moves to Next.js 16.5.1 ahead of the 15 Dec 2026 Next.js security release (patches land on the 16.5.x line) and raises the mysql2 floor to ^3.25.0; no code changes were needed — build and the full test suite pass unchanged.
 
 ![CricMan logo](public/logo.svg)
 
@@ -471,7 +475,8 @@ Routes: `#/` home · `#/tournaments` · `#/tournament/:id?tab=overview|fixtures|
 npm test
 ```
 
-runs all ten suites (267 tests): scoring (20), storage (36), stats (7),
+runs all eleven suites (282 tests): scoring (20), storage (36), stats (7),
+superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
 scroll (5), pdf (7), theme (10 — theme resolution and logo mapping), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests

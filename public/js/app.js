@@ -228,6 +228,7 @@
           return !batCard.some(function (b) { return b.playerId === pid; });
         }).map(function (pid) { return playerName(t, pid); });
         innings.push({ battingTeamName: teamName(t, inn.battingTeamId),
+          superOver: Scoring.isSuperOverInnings(inn), superOverRound: inn.superOverRound || null,
           summary: Scoring.summary(state), battingCard: batCard,
           bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat });
       });
@@ -274,26 +275,42 @@
 
   /* ---------- scoring state helpers ---------- */
   function inningsConfig(t, m, innMeta) {
-    return {
-      battingTeamId: innMeta.battingTeamId, bowlingTeamId: innMeta.bowlingTeamId,
-      battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
-      openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
-      openingBowlerId: innMeta.openingBowlerId,
-      settings: effSettings(t, m), target: innMeta.target == null ? null : innMeta.target,
-      playerNames: playerNamesMap(t)
-    };
+    return Scoring.configForInnings(innMeta, effSettings(t, m), playerNamesMap(t));
+  }
+  // Display title for an innings entry: regulation innings are numbered,
+  // super-over parts are labelled by round ("Super over 1 — Team A").
+  function inningsTitle(t, innMeta, index) {
+    if (Scoring.isSuperOverInnings(innMeta)) {
+      return 'Super over ' + (innMeta.superOverRound || 1) + ' — ' + teamName(t, innMeta.battingTeamId);
+    }
+    return 'Innings ' + (index + 1);
   }
   function replayInnings(t, m, innMeta) {
     var state = Scoring.replay(inningsConfig(t, m, innMeta), innMeta.balls || []);
     if (innMeta.endedManually) { state.inningsEnded = true; state.endReason = 'declared'; state.pendingBatterEnd = null; state.pendingBowler = false; }
     return state;
   }
+  // Regulation innings only — result.innings feeds points/NRR, and
+  // super-over runs must never enter NRR.
   function inningsSummaries(t, m, score) {
-    return (score.innings || []).map(function (inn) {
-      var s = Scoring.summary(replayInnings(t, m, inn));
-      return { teamId: inn.battingTeamId, runs: s.runs, wickets: s.wickets,
-        legalBalls: s.legalBalls, allOut: s.allOut, oversQuota: s.oversQuota };
-    });
+    return (score.innings || []).filter(function (inn) { return !Scoring.isSuperOverInnings(inn); })
+      .map(function (inn) {
+        var s = Scoring.summary(replayInnings(t, m, inn));
+        return { teamId: inn.battingTeamId, runs: s.runs, wickets: s.wickets,
+          legalBalls: s.legalBalls, allOut: s.allOut, oversQuota: s.oversQuota };
+      });
+  }
+  function superOverSummaries(t, m, score) {
+    return (score.innings || []).filter(function (inn) { return Scoring.isSuperOverInnings(inn); })
+      .map(function (inn) {
+        var s = Scoring.summary(replayInnings(t, m, inn));
+        return { teamId: inn.battingTeamId, teamName: teamName(t, inn.battingTeamId),
+          runs: s.runs, wickets: s.wickets, legalBalls: s.legalBalls,
+          round: inn.superOverRound || 1, part: inn.superOverPart || 1, ended: s.inningsEnded };
+      });
+  }
+  function superOverOutcome(t, m, score) {
+    return Scoring.computeSuperOverOutcome(superOverSummaries(t, m, score));
   }
   // Pure result computation (no persistence): Storage.finishMatch
   // persists score+match, recomputing via this callback against fresh
@@ -312,6 +329,26 @@
       });
     } else {
       result = { type: 'nr', winnerTeamId: null, text: 'No result' };
+    }
+    // Tied match decided by a super over: the super-over winner wins
+    // the match. Regulation innings stay in result.innings (NRR basis);
+    // super-over detail is recorded separately and never feeds stats.
+    if (result.type === 'tie') {
+      var so = superOverOutcome(t, m, score);
+      if (so.decided) {
+        var winRound = so.rounds.filter(function (r) { return r.round === so.winningRound; })[0];
+        var wSum = winRound.first.teamId === so.winnerTeamId ? winRound.first : winRound.second;
+        var lSum = winRound.first.teamId === so.winnerTeamId ? winRound.second : winRound.first;
+        result = { type: 'win', winnerTeamId: so.winnerTeamId, loserTeamId: so.loserTeamId,
+          marginType: 'superOver', margin: so.marginRuns,
+          text: teamName(t, so.winnerTeamId) + ' won the super over ' + wSum.runs + '–' + lSum.runs +
+            ' (match tied ' + sums[0].runs + '–' + sums[1].runs + ')',
+          superOver: { rounds: so.rounds, winningRound: so.winningRound,
+            winnerTeamId: so.winnerTeamId, marginRuns: so.marginRuns } };
+      } else if (so.rounds.length) {
+        result.superOver = { rounds: so.rounds, decided: false };
+        result.text = 'Match tied (super over unfinished)';
+      }
     }
     result.innings = sums;
     m.result = result; // attachMoM needs the winner for the team bonus
@@ -1940,7 +1977,11 @@
     } else {
       // Show latest innings first
       for (var i = score.innings.length - 1; i >= 0; i--) {
-        html += '<h2>Innings ' + (i + 1) + '</h2>' + inningsScorecardHTML(t, m, score.innings[i], replayInnings(t, m, score.innings[i]));
+        html += '<h2>' + esc(inningsTitle(t, score.innings[i], i)) + '</h2>' + inningsScorecardHTML(t, m, score.innings[i], replayInnings(t, m, score.innings[i]));
+      }
+      var soSums = superOverSummaries(t, m, score);
+      if (soSums.length) {
+        html += '<p class="small muted">Super-over runs do not count in player stats, awards or NRR.</p>';
       }
       html += '<p class="small muted">Last updated by ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) +
         (m.status === 'live' ? ' · This page updates automatically as the scorer enters balls.' : '') + '</p>';
@@ -2058,7 +2099,7 @@
     var batTeamName = teamName(t, innMeta.battingTeamId);
 
     var html = '<p class="small"><a href="#/match/' + m.id + '">← Public scorecard</a> · ' + esc(t.name) + '</p>' +
-      '<div class="row spread"><h1>Scoring · Innings ' + (score.currentInnings + 1) + '</h1><span class="badge badge-live">● LIVE</span></div>' +
+      '<div class="row spread"><h1>Scoring · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● LIVE</span></div>' +
       (can('score.reset', { match: m, tournament: t }) ? '<div class="row no-print" style="margin-bottom:.6rem"><button class="btn btn-sm" id="btn-reset-score-scoring">Reset score (start over)</button></div>' : '') +
       '<div class="card"><span class="score-head">' + esc(batTeamName) + ' ' + s.runs + '/' + s.wickets + '</span> <span class="score-sub">(' + s.overs + ' ov)</span>' +
       (s.freeHitNext && !s.inningsEnded ? ' <span class="badge badge-freehit">FREE HIT</span>' : '') +
@@ -2086,11 +2127,20 @@
     if (s.inningsEnded) {
       if (score.currentInnings === 0) {
         html += inningsBreakHTML(t, m, score, state);
+      } else if (Scoring.isSuperOverInnings(innMeta)) {
+        html += superOverBreakHTML(t, m, score, state);
       } else {
-        html += '<div class="card"><h2>Innings complete</h2><p>Final score: ' + s.runs + '/' + s.wickets + ' (' + s.overs + ' ov).</p>' +
-          '<div class="row"><button class="btn btn-primary" type="button" id="btn-finish">Finish match &amp; compute result</button>' +
-          undoRedoHTML(score, m.id) + '</div>' +
-          '<p class="small muted">Undo and redo stay available until you finish the match — once the result is final they lock, and corrections need Reset score.</p></div>';
+        // Regulation innings 2 ended: a tie offers a super over first.
+        var regSums = inningsSummaries(t, m, score);
+        var tied = regSums.length >= 2 && regSums[0].runs === regSums[1].runs;
+        if (tied) {
+          html += superOverOfferHTML(t, m, score, state);
+        } else {
+          html += '<div class="card"><h2>Innings complete</h2><p>Final score: ' + s.runs + '/' + s.wickets + ' (' + s.overs + ' ov).</p>' +
+            '<div class="row"><button class="btn btn-primary" type="button" id="btn-finish">Finish match &amp; compute result</button>' +
+            undoRedoHTML(score, m.id) + '</div>' +
+            '<p class="small muted">Undo and redo stay available until you finish the match — once the result is final they lock, and corrections need Reset score.</p></div>';
+        }
       }
     } else if (state.pendingBatterEnd) {
       var avail = Scoring.getAvailableBatters(state);
@@ -2131,8 +2181,9 @@
     }
 
     html += '<h2>Scorecard</h2>' + inningsScorecardHTML(t, m, innMeta, state);
-    if (score.innings.length > 1) {
-      html += '<h2>Innings 1</h2>' + inningsScorecardHTML(t, m, score.innings[0], replayInnings(t, m, score.innings[0]));
+    for (var pi = score.currentInnings - 1; pi >= 0; pi--) {
+      html += '<h2>' + esc(inningsTitle(t, score.innings[pi], pi)) + '</h2>' +
+        inningsScorecardHTML(t, m, score.innings[pi], replayInnings(t, m, score.innings[pi]));
     }
     app.innerHTML = html;
 
@@ -2348,6 +2399,121 @@
       toast(res.result.text); navigate('#/match/' + m.id);
     };
     wireInningsBreak(app, t, m, refreshAfterSave);
+    wireSuperOver(app, t, m, refreshAfterSave);
+  }
+
+  /* ---------- Super over (tied-match decider) ---------- */
+  function isKnockoutMatch(m) {
+    return /semi|final|quarter|knockout|eliminator|playoff/i.test(m.label || '');
+  }
+  function superOverFormHTML(t, m, score, cfg) {
+    var batXI = (m.playingXI && m.playingXI[cfg.batTeam]) || [];
+    var bowlXI = (m.playingXI && m.playingXI[cfg.bowlTeam]) || [];
+    function opts(ids, sel) {
+      return ids.map(function (pid) {
+        var role = playerRole(t, pid);
+        return '<option value="' + pid + '"' + (sel === pid ? ' selected' : '') + '>' + esc(playerName(t, pid)) + (role ? ' (' + esc(role) + ')' : '') + '</option>';
+      }).join('');
+    }
+    return '<form id="so-form" data-round="' + cfg.round + '" data-part="' + cfg.part + '">' +
+      '<div class="form-grid">' +
+      '<div><label for="so-bat1">Batter 1 — striker (' + esc(teamName(t, cfg.batTeam)) + ')</label><select id="so-bat1">' + opts(batXI, batXI[0]) + '</select></div>' +
+      '<div><label for="so-bat2">Batter 2 — non-striker</label><select id="so-bat2">' + opts(batXI, batXI[1]) + '</select></div>' +
+      '<div><label for="so-bat3">Batter 3 — next in</label><select id="so-bat3">' + opts(batXI, batXI[2]) + '</select></div>' +
+      '<div><label for="so-bowler">Bowler (' + esc(teamName(t, cfg.bowlTeam)) + ')</label><select id="so-bowler">' + opts(bowlXI, bowlXI[bowlXI.length - 1]) + '</select></div></div>' +
+      '<p class="small muted">One over, 3 nominated batters — the innings ends at 2 wickets. Super-over runs do not count in player stats, awards or NRR.</p>' +
+      '<div class="row"><button class="btn btn-primary" type="submit">' + esc(cfg.startLabel) + '</button>' +
+      undoRedoHTML(score, m.id) + '</div></form>';
+  }
+  // Regulation innings 2 ended tied: offer the super over (round 1).
+  function superOverOfferHTML(t, m, score, state2) {
+    var s2 = Scoring.summary(state2);
+    var batTeam = Scoring.superOverFirstBattingTeamId(score.innings, 1);
+    var bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
+    var ko = isKnockoutMatch(m);
+    return '<div class="card"><h2>Match tied — super over?</h2>' +
+      '<p>Both teams scored ' + s2.runs + '. ' +
+      (ko ? 'This is a knockout match, so a winner is needed: play a 1-over super over. '
+          : 'Decide the tie with a 1-over super over, or finish the match as tied. ') +
+      '<strong>' + esc(teamName(t, batTeam)) + '</strong> batted second, so they bat first in the super over.</p>' +
+      superOverFormHTML(t, m, score, { round: 1, part: 1, batTeam: batTeam, bowlTeam: bowlTeam, startLabel: 'Start super over →' }) +
+      '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-finish">Finish match as tied</button></div>' +
+      '<p class="small muted">Undo and redo stay available until you finish the match.</p></div>';
+  }
+  // A super-over part just ended: start part 2, finish, or repeat.
+  function superOverBreakHTML(t, m, score, state) {
+    var innMeta = score.innings[score.currentInnings];
+    var s = Scoring.summary(state);
+    var round = innMeta.superOverRound || 1;
+    if ((innMeta.superOverPart || 1) === 1) {
+      var batTeam = innMeta.bowlingTeamId, bowlTeam = innMeta.battingTeamId;
+      return '<div class="card"><h2>Super over ' + round + ' — innings break</h2>' +
+        '<p><strong>' + esc(teamName(t, bowlTeam)) + '</strong> scored ' + s.runs + '/' + s.wickets +
+        ' (' + s.overs + ' ov). <strong>' + esc(teamName(t, batTeam)) + '</strong> need ' + (s.runs + 1) + ' to win the super over.</p>' +
+        superOverFormHTML(t, m, score, { round: round, part: 2, batTeam: batTeam, bowlTeam: bowlTeam, startLabel: 'Start super-over chase →' }) + '</div>';
+    }
+    var so = superOverOutcome(t, m, score);
+    if (so.decided) {
+      var winRound = so.rounds.filter(function (r) { return r.round === so.winningRound; })[0];
+      var wSum = winRound.first.teamId === so.winnerTeamId ? winRound.first : winRound.second;
+      var lSum = winRound.first.teamId === so.winnerTeamId ? winRound.second : winRound.first;
+      return '<div class="card"><h2>Super over decided</h2>' +
+        '<p><strong>' + esc(teamName(t, so.winnerTeamId)) + '</strong> won the super over ' + wSum.runs + '–' + lSum.runs + '.</p>' +
+        '<div class="row"><button class="btn btn-primary" type="button" id="btn-finish">Finish match &amp; compute result</button>' +
+        undoRedoHTML(score, m.id) + '</div>' +
+        '<p class="small muted">Undo and redo stay available until you finish the match.</p></div>';
+    }
+    var nextRound = so.nextRound || (round + 1);
+    var batTeam2 = Scoring.superOverFirstBattingTeamId(score.innings, nextRound);
+    var bowlTeam2 = batTeam2 === m.teamAId ? m.teamBId : m.teamAId;
+    return '<div class="card"><h2>Super over tied — go again</h2>' +
+      '<p>Super over ' + round + ' finished level. Play super over ' + nextRound + ': <strong>' +
+      esc(teamName(t, batTeam2)) + '</strong> bat first this time.</p>' +
+      superOverFormHTML(t, m, score, { round: nextRound, part: 1, batTeam: batTeam2, bowlTeam: bowlTeam2, startLabel: 'Start super over ' + nextRound + ' →' }) +
+      '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-finish">Finish match as tied</button></div></div>';
+  }
+  function wireSuperOver(app, t, m, refreshAfterSave) {
+    var form = $('#so-form', app);
+    if (!form) return;
+    form.onsubmit = async function (e) {
+      e.preventDefault();
+      if (!can('match.setup', { match: m, tournament: t })) return toast('Not allowed.', 'error');
+      var round = Number(form.getAttribute('data-round')) || 1;
+      var part = Number(form.getAttribute('data-part')) || 1;
+      var batters = [$('#so-bat1').value, $('#so-bat2').value, $('#so-bat3').value];
+      var bowler = $('#so-bowler').value;
+      if (batters[0] === batters[1] || batters[0] === batters[2] || batters[1] === batters[2]) {
+        return toast('The 3 nominated batters must be different players.', 'error');
+      }
+      var res = await Storage.startSuperOverInnings(m.id, function (sc) {
+        var batTeam, bowlTeam, target = null;
+        if (part === 2) {
+          var p1 = (sc.innings || []).filter(function (i) {
+            return Scoring.isSuperOverInnings(i) && (i.superOverRound || 1) === round && (i.superOverPart || 1) === 1;
+          })[0];
+          if (!p1) throw new Error('Super-over part 1 is missing.');
+          batTeam = p1.bowlingTeamId; bowlTeam = p1.battingTeamId;
+          target = Scoring.summary(replayInnings(t, m, p1)).runs + 1;
+        } else {
+          batTeam = Scoring.superOverFirstBattingTeamId(sc.innings, round);
+          bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
+        }
+        var batXI = (m.playingXI && m.playingXI[batTeam]) || [];
+        batters.forEach(function (pid) {
+          if (batXI.indexOf(pid) === -1) throw new Error('Nominated batters must be in the batting team\'s playing XI.');
+        });
+        return Scoring.buildSuperOverMeta({ round: round, part: part, battingTeamId: batTeam,
+          bowlingTeamId: bowlTeam, batters: batters,
+          bowlingXI: (m.playingXI && m.playingXI[bowlTeam]) || [], bowlerId: bowler, target: target });
+      }, user().id);
+      if (!res.ok) {
+        toast(res.reason === 'already-started' ? 'Super over already started by another scorer — refreshed.'
+          : (res.error || 'Could not start the super over.'), 'error');
+        refreshAfterSave(); return;
+      }
+      Storage.logActivity(user().id, 'match.superOver', matchTitle(t, m) + ' · super over ' + res.round + ' part ' + res.part + ' started');
+      toast('Super over started.'); refreshAfterSave();
+    };
   }
 
   function inningsBreakHTML(t, m, score, state1) {

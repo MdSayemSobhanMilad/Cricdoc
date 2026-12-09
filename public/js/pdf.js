@@ -202,7 +202,9 @@
       if (s.crr != null) totalLine += '  ·  CRR ' + num(s.crr, 2);
       if (s.target != null) totalLine += '  ·  Target ' + s.target;
       return {
-        title: (inn.battingTeamName || 'Team') + ' — ' + ordinal(i + 1) + ' innings',
+        title: inn.superOver
+          ? (inn.battingTeamName || 'Team') + ' — Super over ' + (inn.superOverRound || 1)
+          : (inn.battingTeamName || 'Team') + ' — ' + ordinal(i + 1) + ' innings',
         scoreLine: scoreOf(s),
         batting: batting,
         extrasLine: extrasLineOf(s.extras),

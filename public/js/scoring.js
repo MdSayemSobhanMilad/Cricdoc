@@ -119,7 +119,16 @@
     if (s.squadSize != null) return s.squadSize;
     return (state.config.battingOrder || []).length || 11;
   }
-  function maxWicketsOf(state) { return playersPerTeamOf(state) - 1; }
+  function maxWicketsOf(state) {
+    if (state.config && state.config.maxWickets != null) return state.config.maxWickets;
+    return playersPerTeamOf(state) - 1;
+  }
+  // Per-innings overs limit: a super-over innings carries oversLimit=1
+  // in its config/meta, overriding the match's oversPerInnings setting.
+  function oversLimitOf(state) {
+    if (state.config && state.config.oversLimit != null) return state.config.oversLimit;
+    return state.settings.oversPerInnings;
+  }
 
   function getAvailableBatters(state) {
     var out = [];
@@ -143,7 +152,7 @@
   // wicket-keeper. Only two rules restrict eligibility — a bowler may
   // not bowl consecutive overs, and the max-overs-per-bowler limit.
   function getEligibleBowlers(state, bowlingXI) {
-    var max = maxOversForBowler(state.settings, state.settings.oversPerInnings);
+    var max = maxOversForBowler(state.settings, oversLimitOf(state));
     return (bowlingXI || state.config.bowlingXI || []).map(function (id) {
       var reasons = [];
       if (state.pendingBowler && state.lastBowlerId === id) reasons.push('bowled the previous over');
@@ -197,7 +206,7 @@
     // Bowler eligibility at over start
     if (state.currentOver.legalBalls === 0 && state.balls.length > 0) {
       // bowler was validated by setBowler; re-check max overs defensively
-      var max = maxOversForBowler(state.settings, state.settings.oversPerInnings);
+      var max = maxOversForBowler(state.settings, oversLimitOf(state));
       if (bowlerOversBowled(state, bowlerId) >= max) return { ok: false, error: 'Bowler has reached the max-overs limit.' };
     }
     return { ok: true };
@@ -399,7 +408,7 @@
 
     // Innings end
     var maxW = maxWicketsOf(state);
-    var oversLimit = s.oversPerInnings;
+    var oversLimit = oversLimitOf(state);
     if (state.target != null && state.totalRuns >= state.target) {
       state.inningsEnded = true; state.endReason = 'target';
     } else if (state.wickets >= maxW) {
@@ -486,7 +495,7 @@
 
   function summary(state) {
     var maxW = maxWicketsOf(state);
-    var oversLimit = state.settings.oversPerInnings;
+    var oversLimit = oversLimitOf(state);
     var crr = state.legalBalls ? state.totalRuns / (state.legalBalls / 6) : 0;
     var rrr = null, ballsRemaining = null, runsNeeded = null;
     if (state.target != null && oversLimit != null && isFinite(oversLimit)) {
@@ -531,13 +540,133 @@
     return { type: 'tie', winnerTeamId: null, marginType: null, margin: 0, text: 'Match tied' };
   }
 
+  /* ---------------- Super over (tied-match decider) ----------------
+   * A super over is stored as extra innings entries in score.innings,
+   * flagged { superOver:true, superOverRound:n, superOverPart:1|2,
+   * oversLimit:1, maxWickets:2 }. Each part is a normal innings replay
+   * with a 3-player batting order (the nominated batters) and a target
+   * on part 2, so undo/redo and replay work unchanged. Super-over
+   * runs/wickets are excluded from player stats, awards and NRR by
+   * stats.js / result computation (they read regulation innings only).
+   * The team that batted second in the match bats first in round 1;
+   * repeat rounds alternate who bats first.
+   */
+  var SUPER_OVER_OVERS = 1;
+  var SUPER_OVER_MAX_WICKETS = 2;
+  var SUPER_OVER_BATTERS = 3;
+
+  function isSuperOverInnings(innMeta) { return !!innMeta && innMeta.superOver === true; }
+
+  // Single replay-config builder for every innings (regulation or
+  // super over) so app, stats and the server backend replay identically.
+  function configForInnings(innMeta, settings, playerNames) {
+    innMeta = innMeta || {};
+    return {
+      battingTeamId: innMeta.battingTeamId, bowlingTeamId: innMeta.bowlingTeamId,
+      battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
+      openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
+      openingBowlerId: innMeta.openingBowlerId,
+      settings: settings || {}, target: innMeta.target == null ? null : innMeta.target,
+      maxWickets: innMeta.maxWickets == null ? null : innMeta.maxWickets,
+      oversLimit: innMeta.oversLimit == null ? null : innMeta.oversLimit,
+      playerNames: playerNames || {}
+    };
+  }
+
+  // Who bats first in super-over round n (1-based): round 1 = the team
+  // that batted second in the match (innings[1]); later rounds alternate.
+  function superOverFirstBattingTeamId(innings, round) {
+    var reg = (innings || []).filter(function (i) { return !isSuperOverInnings(i); });
+    if (reg.length < 2) return null;
+    var second = reg[1].battingTeamId, first = reg[0].battingTeamId;
+    return (round % 2 === 1) ? second : first;
+  }
+
+  // Build one super-over innings meta. opts: {round, part, battingTeamId,
+  // bowlingTeamId, batters:[3 ids in order], bowlingXI:[ids], bowlerId,
+  // target}. Throws Error with a scorer-readable message on bad input.
+  function buildSuperOverMeta(opts) {
+    opts = opts || {};
+    var batters = (opts.batters || []).filter(Boolean);
+    if (batters.length !== SUPER_OVER_BATTERS) {
+      throw new Error('Nominate exactly ' + SUPER_OVER_BATTERS + ' batters for the super over.');
+    }
+    var seen = {};
+    batters.forEach(function (id) {
+      if (seen[id]) throw new Error('The 3 nominated batters must be different players.');
+      seen[id] = true;
+    });
+    if (!opts.bowlerId) throw new Error('Choose a bowler for the super over.');
+    if ((opts.bowlingXI || []).indexOf(opts.bowlerId) === -1) {
+      throw new Error('The super-over bowler must be in the bowling team\'s playing XI.');
+    }
+    if (!opts.battingTeamId || !opts.bowlingTeamId || opts.battingTeamId === opts.bowlingTeamId) {
+      throw new Error('Super-over teams are not set correctly.');
+    }
+    return {
+      battingTeamId: opts.battingTeamId, bowlingTeamId: opts.bowlingTeamId,
+      battingOrder: batters.slice(), bowlingXI: (opts.bowlingXI || []).slice(),
+      openingStrikerId: batters[0], openingNonStrikerId: batters[1],
+      openingBowlerId: opts.bowlerId,
+      target: opts.target == null ? null : opts.target, balls: [],
+      superOver: true, superOverRound: opts.round || 1, superOverPart: opts.part || 1,
+      oversLimit: SUPER_OVER_OVERS, maxWickets: SUPER_OVER_MAX_WICKETS
+    };
+  }
+
+  // Group super-over innings summaries into rounds.
+  // summaries: [{teamId, teamName?, runs, wickets, legalBalls, round, part, ended}]
+  function superOverRounds(summaries) {
+    var byRound = {};
+    (summaries || []).forEach(function (s) {
+      var r = s.round || 1;
+      if (!byRound[r]) byRound[r] = { round: r, first: null, second: null };
+      if (s.part === 2) byRound[r].second = s; else byRound[r].first = s;
+    });
+    return Object.keys(byRound).map(function (k) { return byRound[k]; })
+      .sort(function (a, b) { return a.round - b.round; });
+  }
+
+  // Decide the super over from its rounds. A round decides when both
+  // parts ended and runs differ; a tied completed round needs another.
+  function computeSuperOverOutcome(summaries) {
+    var rounds = superOverRounds(summaries);
+    for (var i = 0; i < rounds.length; i++) {
+      var r = rounds[i];
+      if (!r.first || !r.second || !r.first.ended || !r.second.ended) {
+        return { decided: false, winnerTeamId: null, loserTeamId: null, rounds: rounds,
+          needsAnotherRound: false, inProgress: true };
+      }
+      if (r.first.runs !== r.second.runs) {
+        var w = r.first.runs > r.second.runs ? r.first : r.second;
+        var l = w === r.first ? r.second : r.first;
+        return { decided: true, winnerTeamId: w.teamId, loserTeamId: l.teamId,
+          marginRuns: Math.abs(r.first.runs - r.second.runs), rounds: rounds,
+          winningRound: r.round, needsAnotherRound: false, inProgress: false };
+      }
+      // tied round: fall through to the next round if one exists
+      if (i === rounds.length - 1) {
+        return { decided: false, winnerTeamId: null, loserTeamId: null, rounds: rounds,
+          needsAnotherRound: true, inProgress: false, nextRound: r.round + 1 };
+      }
+    }
+    return { decided: false, winnerTeamId: null, loserTeamId: null, rounds: rounds,
+      needsAnotherRound: rounds.length === 0, inProgress: false, nextRound: 1 };
+  }
+
   var api = { createState: createState, applyBall: applyBall, replay: replay,
     applySwap: applySwap, validateSwap: validateSwap, isSwapEvent: isSwapEvent,
     validateBall: validateBall, setIncomingBatter: setIncomingBatter, setBowler: setBowler,
     getAvailableBatters: getAvailableBatters, getEligibleBowlers: getEligibleBowlers,
     battingCard: battingCard, bowlingCard: bowlingCard, summary: summary,
     computeResult: computeResult, oversString: oversString, oversDecimal: oversDecimal,
-    maxOversForBowler: maxOversForBowler, maxWicketsOf: maxWicketsOf, playersPerTeamOf: playersPerTeamOf };
+    maxOversForBowler: maxOversForBowler, maxWicketsOf: maxWicketsOf, playersPerTeamOf: playersPerTeamOf,
+    oversLimitOf: oversLimitOf, configForInnings: configForInnings,
+    isSuperOverInnings: isSuperOverInnings, buildSuperOverMeta: buildSuperOverMeta,
+    superOverFirstBattingTeamId: superOverFirstBattingTeamId,
+    superOverRounds: superOverRounds, computeSuperOverOutcome: computeSuperOverOutcome,
+    SUPER_OVER_OVERS: SUPER_OVER_OVERS, SUPER_OVER_MAX_WICKETS: SUPER_OVER_MAX_WICKETS,
+    SUPER_OVER_BATTERS: SUPER_OVER_BATTERS };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Scoring = api;
