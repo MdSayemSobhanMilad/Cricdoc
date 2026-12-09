@@ -41,12 +41,12 @@ ufw allow 443/tcp
 ufw enable
 ```
 
-## Step 2 — Install Node.js 20 LTS
+## Step 2 — Install Node.js 22 LTS
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt install -y nodejs
-node -v   # should print v20.x
+node -v   # should print v22.x
 npm -v
 ```
 

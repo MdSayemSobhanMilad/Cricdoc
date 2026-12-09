@@ -29,7 +29,7 @@ load (the footer badge shows which one you are in):
 
 Put this app online with shared, multi-device live data by running
 it on **your own server** — follow the full step-by-step guide in
-**[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 20, **MySQL**
+**[DEPLOYMENT.md](DEPLOYMENT.md)**: install Node.js 22, **MySQL**
 and Apache on the server, create the database, clone this repo to
 `/var/www/cricdoc`, `npm install`, create your `.env` file
 (below), compile with **`npm run build`**, run the app under
@@ -65,7 +65,7 @@ Run the Next.js app directly on your server: `npm install`,
 create `.env`, `npm run build`, then
 `npm start` — backed by **MySQL on the same machine**
 (`mysql2` driver). **[DEPLOYMENT.md](DEPLOYMENT.md)** is the
-full VPS walkthrough: Node.js 20 + MySQL + Apache install,
+full VPS walkthrough: Node.js 22 + MySQL + Apache install,
 database creation, `.env` file, `npm run build`, PM2 process
 manager, Apache virtual host with reverse proxy, Let's Encrypt
 HTTPS, daily `mysqldump` backups, and updates. A `CRICKET_DB=memory`
