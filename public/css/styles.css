@@ -233,6 +233,35 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .wagon-swatch.wagon-shot-run { background: var(--muted); }
 .wagon-legend { justify-content: center; }
 
+/* Auto commentary (FR-SCO-27…29) — generated ball-by-ball feed */
+.commentary-latest { margin-top: .6rem; padding: .55rem .7rem; border: 1px solid var(--banner-line);
+  background: var(--banner-bg); border-radius: var(--radius); font-size: .95rem; }
+.commentary-latest-label { font-size: .72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: var(--label-spacing); color: var(--brand); margin-right: .3rem; }
+.commentary-latest.commentary-wicket { border-left: 3px solid var(--chart-wicket); }
+.commentary-latest.commentary-six { border-left: 3px solid var(--chart-2); }
+.commentary-latest.commentary-four { border-left: 3px solid var(--chart-1); }
+.commentary-latest.commentary-milestone { border-left: 3px solid var(--brand); }
+.commentary-feed { margin-top: .4rem; }
+.commentary-scroll { max-height: 30rem; overflow-y: auto; padding-right: .15rem; }
+.commentary-over-head { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); margin: .8rem 0 .3rem; }
+.commentary-list { list-style: none; margin: 0 0 .6rem; padding: 0; border: 1px solid var(--line);
+  border-radius: var(--radius); overflow: hidden; }
+.commentary-line { display: flex; gap: .6rem; align-items: baseline; padding: .45rem .6rem;
+  border-bottom: 1px solid var(--line); background: var(--card); }
+.commentary-line:last-child { border-bottom: none; }
+.commentary-ball { flex: none; min-width: 2.8rem; font-weight: 700; color: var(--muted); }
+.commentary-text { flex: 1; }
+.commentary-score { flex: none; font-weight: 700; }
+.commentary-line.commentary-wicket { box-shadow: inset 3px 0 0 var(--chart-wicket); }
+.commentary-line.commentary-wicket .commentary-text { font-weight: 600; }
+.commentary-line.commentary-six { box-shadow: inset 3px 0 0 var(--chart-2); }
+.commentary-line.commentary-four { box-shadow: inset 3px 0 0 var(--chart-1); }
+.commentary-line.commentary-milestone .commentary-text { font-weight: 600; }
+.commentary-line.commentary-over-end { background: var(--surface-alt); font-weight: 600; }
+.commentary-line.commentary-innings-end { background: var(--banner-bg); font-weight: 700; }
+
 /* Modal + toast */
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-end; justify-content: center; z-index: 100; }
 @media (min-width: 720px) { .modal-backdrop { align-items: center; } }
@@ -278,4 +307,6 @@ th, td { padding: .38rem .5rem; }
   .result-banner { border-left: 1px solid var(--banner-line); }
   th { font-size: .8rem; color: var(--ink); border-bottom: 1px solid var(--line); }
   table { font-size: .82rem; }
+  .commentary-scroll { max-height: none; overflow: visible; }
+  .commentary-line { break-inside: avoid; }
 }

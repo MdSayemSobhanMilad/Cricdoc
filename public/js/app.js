@@ -1897,7 +1897,7 @@
     }).reverse().join('');
   }
 
-  function inningsScorecardHTML(t, m, innMeta, state) {
+  function inningsScorecardHTML(t, m, innMeta, state, opts) {
     var s = Scoring.summary(state);
     var batTeam = teamName(t, innMeta.battingTeamId);
     var html = '<div class="card"><div class="row spread"><div><span class="score-head">' + esc(batTeam) + ' ' + s.runs + '/' + s.wickets + '</span>' +
@@ -1906,6 +1906,11 @@
       '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
       (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls · RRR ' + s.rrr.toFixed(2) : '') : '') +
       ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ' balls) · Last 5 overs: ' + s.lastFiveOversRuns + ' runs</div>';
+    // Latest auto-commentary line under the live score (the scoring
+    // page shows it in its top card instead, hence hideLatest there).
+    if (typeof Commentary !== 'undefined' && !(opts && opts.hideLatest)) {
+      html += Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+    }
     // Batting
     html += '<h3>Batting</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>Dismissal</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody>';
     var batCard = Scoring.battingCard(state);
@@ -1939,6 +1944,10 @@
       }).join(' · ') + '</p>';
     }
     html += '<h3>Ball by ball</h3>' + overHistoryHTML(state);
+    if (typeof Commentary !== 'undefined') {
+      var commHTML = Commentary.commentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      if (commHTML) html += '<h3>Commentary</h3>' + commHTML;
+    }
     if (typeof ShotDirection !== 'undefined') {
       var sdHTML = ShotDirection.shotDirectionHTML(state, state.config.playerNames || {});
       if (sdHTML) html += '<h3>Shot directions</h3>' + sdHTML;
@@ -2147,6 +2156,9 @@
         ? '<div class="small muted" style="margin-top:.4rem">Last shot: ' + esc(ShotDirection.lastShot(state).description) +
           ' · ' + esc(ShotDirection.lastShot(state).label) + ' — ' + esc(playerName(t, ShotDirection.lastShot(state).playerId)) + '</div>'
         : '') +
+      (typeof Commentary !== 'undefined'
+        ? Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeamName })
+        : '') +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
       // the crease (incl. while choosing the next bowler); hidden while
@@ -2215,7 +2227,7 @@
         '<button class="btn btn-danger" type="button" id="btn-nr">No result</button></div></div>';
     }
 
-    html += '<h2>Scorecard</h2>' + inningsScorecardHTML(t, m, innMeta, state);
+    html += '<h2>Scorecard</h2>' + inningsScorecardHTML(t, m, innMeta, state, { hideLatest: true });
     for (var pi = score.currentInnings - 1; pi >= 0; pi--) {
       html += '<h2>' + esc(inningsTitle(t, score.innings[pi], pi)) + '</h2>' +
         inningsScorecardHTML(t, m, score.innings[pi], replayInnings(t, m, score.innings[pi]));
