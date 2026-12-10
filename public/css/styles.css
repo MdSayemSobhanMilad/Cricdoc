@@ -404,6 +404,9 @@ th, td { padding: .45rem .5rem; }
 .mvp-leader .mvp-points { font-size: 1.3rem; font-weight: 800; color: var(--ink); }
 .mvp-breakdown summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 .mvp-breakdown { margin-top: .5rem; }
+/* partnership stands (FR-STA-12…13): milestone rows tinted with hub tokens */
+.pship-milestone { background: var(--accent-soft-bg); }
+.pship-milestone .badge { background: var(--brand); color: var(--on-brand); }
 @media (max-width: 420px) {
   .container { padding: .7rem; }
   .hub-hero { padding: .95rem; }

@@ -1185,8 +1185,11 @@
 
   function tabStats(body, t) {
     var matches = matchesOf(t.id);
-    // Server mode: completed scorecards load on demand — fetch them first.
-    var missing = matches.filter(function (m) { return m.status === 'completed' && !Storage.scoreLoaded(m.id); });
+    // Server mode: scorecards load on demand — fetch them first.
+    // Live matches are included so their stands reach the Highest
+    // partnerships card (FR-STA-13); scoreLoaded is true for a match
+    // with no score yet, so this never fetches in vain.
+    var missing = matches.filter(function (m) { return (m.status === 'completed' || m.status === 'live') && !Storage.scoreLoaded(m.id); });
     if (missing.length) {
       body.innerHTML = '<div class="empty">Loading stats…</div>';
       var tok = renderToken;
@@ -1248,6 +1251,17 @@
       html += '<p class="small muted">' + esc(Mvp.FORMULA_NOTE) + ' Ties break by more Man of the Match awards, then more wickets, then more runs.</p>';
     }
     html += '</div>';
+
+    if (typeof Partnerships !== 'undefined') {
+      var hp = Partnerships.highestPartnerships(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card"><h3>🤝 Highest partnerships</h3>';
+      var hpHTML = Partnerships.highestPartnershipsHTML(hp, { titleFor: function (mid) {
+        var mm = matches.filter(function (y) { return y.id === mid; })[0];
+        return mm ? matchTitle(t, mm) : mid;
+      } });
+      html += hpHTML || '<div class="empty">Partnerships appear once matches are scored.</div>';
+      html += '</div>';
+    }
 
     html += '<div class="card"><h3>Batting</h3>';
     if (!stats.batting.length) html += '<div class="empty">No batting yet.</div>';
@@ -2384,6 +2398,10 @@
       html += '<p class="small"><strong>Fall of wickets:</strong> ' + s.fallOfWickets.map(function (f) {
         return f.wicket + '-' + f.score + ' (' + esc(playerName(t, f.playerId)) + ', ' + f.overs + ' ov)';
       }).join(' · ') + '</p>';
+    }
+    if (typeof Partnerships !== 'undefined') {
+      var pshipHTML = Partnerships.partnershipsHTML(state, state.config.playerNames || {});
+      if (pshipHTML) html += '<h3>Partnerships</h3>' + pshipHTML;
     }
     html += '<h3>Ball by ball</h3>' + overHistoryHTML(state);
     if (typeof Commentary !== 'undefined') {
