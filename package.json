@@ -1,6 +1,6 @@
 {
   "name": "cricman",
-  "version": "9.11.0",
+  "version": "9.12.0",
   "private": true,
   "description": "CricMan \u2014 cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with MySQL, Apache and PM2.",
   "engines": {
@@ -10,7 +10,7 @@
     "build": "next build",
     "dev": "next dev",
     "start": "next start",
-    "test": "node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/mysqldb.test.js && node tests/nextapi.test.js && node tests/theme.test.js && node tests/superover.test.js && node tests/charts.test.js && node tests/shotdirection.test.js && node tests/wagonwheel.test.js && node tests/commentary.test.js && node tests/career.test.js"
+    "test": "node tests/scoring.test.js && node tests/storage.test.js && node tests/stats.test.js && node tests/scroll.test.js && node tests/pdf.test.js && node tests/api.test.js && node tests/backend-race.test.js && node tests/mysqldb.test.js && node tests/nextapi.test.js && node tests/theme.test.js && node tests/superover.test.js && node tests/charts.test.js && node tests/shotdirection.test.js && node tests/wagonwheel.test.js && node tests/commentary.test.js && node tests/career.test.js && node tests/mvp.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

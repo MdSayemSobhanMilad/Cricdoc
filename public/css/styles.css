@@ -302,6 +302,10 @@ th, td { padding: .38rem .5rem; }
 .badge { letter-spacing: .02em; }
 .logo-img-hero { border-radius: var(--radius); }
 .charts-card h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.mvp-leader { border-left: 3px solid var(--brand); background: var(--surface-alt); border-radius: var(--radius); padding: .6rem .8rem; margin-bottom: .8rem; }
+.mvp-leader .mvp-points { font-size: 1.3rem; font-weight: 700; color: var(--ink); }
+.mvp-breakdown summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.mvp-breakdown { margin-top: .5rem; }
 
 /* Print: clean scorecard only — light professional styling */
 @media print {

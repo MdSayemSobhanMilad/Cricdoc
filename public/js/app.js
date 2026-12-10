@@ -1055,6 +1055,43 @@
       (mw ? '<p><strong>' + careerLink(t, mw.playerId, mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
           : '<p class="muted">No wickets taken yet.</p>') + '</div></div>';
 
+    var mvp = Mvp.computeTournamentMvp(t, matches, scores, { globalSettings: Storage.loadSettings() });
+    html += '<div class="card"><h3>⭐ MVP leaderboard — Player of the Tournament</h3>';
+    if (!mvp.rows.length) html += '<div class="empty">MVP points appear after the first completed match.</div>';
+    else {
+      if (mvp.leader) {
+        html += '<div class="mvp-leader"><strong>' + careerLink(t, mvp.leader.playerId, mvp.leader.name) + '</strong> (' +
+          esc(mvp.leader.teamName || '—') + ') leads with <span class="mvp-points">' + mvp.leader.total + '</span> MVP points' +
+          ' — ' + mvp.leader.runs + ' runs, ' + mvp.leader.wickets + ' wickets, ' +
+          mvp.leader.momCount + ' Man of the Match award' + (mvp.leader.momCount === 1 ? '' : 's') +
+          ' in ' + mvp.leader.mat + ' match' + (mvp.leader.mat === 1 ? '' : 'es') + '.</div>';
+      }
+      html += '<div class="table-wrap"><table><thead><tr><th class="num">#</th><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Batting pts</th><th class="num">Bowling pts</th><th class="num">Fielding pts</th><th class="num">Win bonus</th><th class="num">MoM</th><th class="num">MVP pts</th></tr></thead><tbody>' +
+        mvp.rows.map(function (r) {
+          return '<tr><td class="num">' + r.rank + '</td><td>' + careerLink(t, r.playerId, r.name) + (mvp.leader && r.playerId === mvp.leader.playerId ? ' ⭐' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+            '<td class="num">' + r.mat + '</td><td class="num">' + r.batting + '</td><td class="num">' + r.bowling + '</td>' +
+            '<td class="num">' + r.fielding + '</td><td class="num">' + r.bonus + '</td>' +
+            '<td class="num">' + (r.momCount ? r.momCount + ' (+' + r.momBonus + ')' : '—') + '</td>' +
+            '<td class="num"><strong>' + r.total + '</strong></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      var topBreak = mvp.rows.filter(function (r) { return r.total > 0; }).slice(0, 5);
+      if (topBreak.length) {
+        html += topBreak.map(function (r) {
+          return '<details class="mvp-breakdown"><summary>' + esc(r.name) + ' — match by match (' + r.total + ' pts)</summary>' +
+            '<div class="table-wrap"><table><thead><tr><th>Match</th><th>Date</th><th class="num">Batting</th><th class="num">Bowling</th><th class="num">Fielding</th><th class="num">Win</th><th class="num">MoM bonus</th><th class="num">Total</th></tr></thead><tbody>' +
+            r.perMatch.map(function (x) {
+              var m = matches.filter(function (y) { return y.id === x.matchId; })[0];
+              return '<tr><td><a href="#/match/' + x.matchId + '">' + esc(m ? matchTitle(t, m) : x.matchId) + '</a>' + (x.isMom ? ' 🏆' : '') + '</td>' +
+                '<td>' + fmtDate(x.date) + '</td><td class="num">' + x.batting + '</td><td class="num">' + x.bowling + '</td>' +
+                '<td class="num">' + x.fielding + '</td><td class="num">' + x.bonus + '</td>' +
+                '<td class="num">' + (x.momBonus || '—') + '</td><td class="num"><strong>' + x.total + '</strong></td></tr>';
+            }).join('') + '</tbody></table></div></details>';
+        }).join('');
+      }
+      html += '<p class="small muted">' + esc(Mvp.FORMULA_NOTE) + ' Ties break by more Man of the Match awards, then more wickets, then more runs.</p>';
+    }
+    html += '</div>';
+
     html += '<div class="card"><h3>Batting</h3>';
     if (!stats.batting.length) html += '<div class="empty">No batting yet.</div>';
     else {
