@@ -297,7 +297,7 @@
     return entries.map(function (e) {
       var label = e.type === 'ball' ? (e.ballLabel || '')
         : e.type === 'overEnd' ? 'Over ' + e.overNumber
-        : e.type === 'revision' ? 'Rain' : 'End';
+        : e.type === 'revision' ? 'Rain' : e.type === 'impact' ? 'Impact' : 'End';
       var text = e.type === 'ball' ? String(e.text || '').replace(/^[^—]+— /, '') : String(e.text || '');
       return { kind: e.type || 'ball', label: label, text: text,
         score: e.scoreAfter ? e.scoreAfter.runs + '/' + e.scoreAfter.wickets : '' };
@@ -330,16 +330,18 @@
       var s = inn.summary || {};
       var batting = (inn.battingCard || []).map(function (b) {
         return {
-          name: String(b.name || '') + (b.isStriker ? ' *' : ''),
+          name: String(b.name || '') + (b.isStriker ? ' *' : '') + (b.isImpactIn ? ' (Impact)' : ''),
           initials: initialsPdf(b.name || ''),
           color: normalizeHexPdf(inn.battingTeamColor),
-          dismissal: b.dismissal ? String(b.dismissal) : (b.out ? 'out' : 'not out'),
+          dismissal: (b.dismissal ? String(b.dismissal) : (b.out ? 'out' : 'not out')) +
+            (b.replacedByImpact ? ' · replaced by impact player' : ''),
           runs: num(b.runs), balls: num(b.balls), fours: num(b.fours), sixes: num(b.sixes),
           sr: num(b.strikeRate != null ? b.strikeRate : b.sr, 1)
         };
       });
       var bowling = (inn.bowlingCard || []).map(function (b) {
-        return { name: String(b.name || ''), initials: initialsPdf(b.name || ''),
+        return { name: String(b.name || '') + (b.isImpactIn ? ' (Impact)' : '') +
+            (b.replacedByImpact ? ' (replaced)' : ''), initials: initialsPdf(b.name || ''),
           color: normalizeHexPdf(inn.bowlingTeamColor),
           overs: String(b.overs == null ? '' : b.overs),
           maidens: num(b.maidens), runs: num(b.runs), wickets: num(b.wickets),
@@ -894,6 +896,11 @@
           b.line(xi.teamName, 10, true, 0);
         }
         b.wrapped((xi.players || []).join(', ') || 'Not selected', 9, false, 3);
+        if (xi.impact) {
+          b.wrapped(xi.impact.used
+            ? 'Impact player: ' + xi.impact.name + ' replaced ' + xi.impact.replacedName + ' (who took no further part).'
+            : 'Impact player: ' + xi.impact.name + ' (named, not used).', 9, true, 3);
+        }
       });
     }
 

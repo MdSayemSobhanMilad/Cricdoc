@@ -88,7 +88,7 @@
     var out = {};
     var runs = {}, balls = {};
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap' || b.type === 'revision') return;
+      if (!b || b.type === 'swap' || b.type === 'revision' || b.type === 'impact') return;
       var pid = b.strikerId;
       if (!pid) return;
       var prev = runs[pid] || 0;

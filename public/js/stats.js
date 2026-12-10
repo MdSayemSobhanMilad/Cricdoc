@@ -100,7 +100,7 @@
       if (Scoring.isSuperOverInnings(inn)) return;
       // Swap events are not balls bowled — they must not make a
       // ball-less match look played for MoM purposes.
-      totalBalls += (inn.balls || []).filter(function (x) { return !Scoring.isSwapEvent(x) && !Scoring.isRevisionEvent(x); }).length;
+      totalBalls += (inn.balls || []).filter(function (x) { return !Scoring.isSwapEvent(x) && !Scoring.isRevisionEvent(x) && !Scoring.isImpactEvent(x); }).length;
       var st = inningsState(match, inn, settings, playerNames);
 
       // Batting points

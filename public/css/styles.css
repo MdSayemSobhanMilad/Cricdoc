@@ -464,6 +464,11 @@ body.pad-big-active .modal select, body.pad-big-active .modal input { min-height
 .rain-box { margin: .8rem 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-alt); }
 .rain-card { border-left: 4px solid var(--brand); }
 .commentary-line.commentary-innings-end { background: var(--banner-bg); font-weight: 700; }
+.commentary-line.commentary-impact { background: var(--accent-soft-bg); font-weight: 600; }
+.impact-card { border-left: 4px solid var(--brand); }
+.impact-badge { background: var(--brand); color: var(--on-brand); }
+.xi-row { will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .xi-row { transition: none !important; animation: none !important; } }
 
 /* Modal + toast */
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-end; justify-content: center; z-index: 100; }

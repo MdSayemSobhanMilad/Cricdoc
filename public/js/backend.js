@@ -750,7 +750,7 @@
         var innMeta = score.innings[score.currentInnings];
         var names = {};
         (t.players || []).forEach(function (p) { names[p.id] = p.name; });
-        var state = Scoring.replay(Scoring.configForInnings(innMeta, Settings.effective(cache.settings, t, match), names), innMeta.balls || []);
+        var state = Scoring.replay(Scoring.configForInnings(innMeta, Settings.effective(isServer() ? cache.settings : Storage.loadSettings(), t, match), names), innMeta.balls || []);
         if (innMeta.endedManually) {
           state.inningsEnded = true; state.endReason = 'declared';
           state.pendingBatterEnd = null; state.pendingBowler = false;
@@ -758,6 +758,45 @@
         var v = Scoring.validateSwap(state);
         if (!v.ok) return { ok: false, error: v.error };
         var op = Storage.scoreOps.applyAppendSwap(score, redo, nowISO());
+        if (!op.ok) return op;
+        return { newScore: op.newScore, newRedo: op.newRedo, ballsRemaining: op.ballsRemaining };
+      });
+    },
+    // Impact-player substitution (FR-SCO-38): validated against the
+    // replayed current innings (named player, one per team, crease
+    // and current-over restrictions), then recorded as an event in
+    // the ball log — undo/redo treat it like a swap event.
+    scoreImpactSub: function (matchId, sub, userId) {
+      function validateOn(match, score) {
+        if (!score || !score.innings || !score.innings.length) return { ok: false, reason: 'no-score' };
+        if (!match || match.status === 'completed' || score.status === 'completed') {
+          return { ok: false, reason: 'match-completed' };
+        }
+        var t = tLikeFor(match);
+        var innMeta = score.innings[score.currentInnings];
+        var names = {};
+        (t.players || []).forEach(function (p) { names[p.id] = p.name; });
+        var state = Scoring.replay(Scoring.configForInnings(innMeta, Settings.effective(isServer() ? cache.settings : Storage.loadSettings(), t, match), names), innMeta.balls || []);
+        if (innMeta.endedManually) {
+          state.inningsEnded = true; state.endReason = 'declared';
+          state.pendingBatterEnd = null; state.pendingBowler = false;
+        }
+        var v = Scoring.validateImpact(state, sub);
+        if (!v.ok) return { ok: false, error: v.error };
+        return { ok: true };
+      }
+      if (!isServer()) {
+        var match = Storage.getMatch(matchId);
+        var vLocal = validateOn(match, Storage.loadScore(matchId));
+        if (!vLocal.ok) return resolved(vLocal);
+        return resolved(Storage.appendImpactSub(matchId, sub, userId));
+      }
+      return scoreTransform(matchId, function (score, redo, match) {
+        var v = validateOn(match, score);
+        if (!v.ok) return v;
+        var op = Storage.scoreOps.applyImpactSub(score, redo, {
+          teamId: sub.teamId, inId: sub.inId, outId: sub.outId,
+          betweenInnings: !!sub.betweenInnings, at: nowISO() });
         if (!op.ok) return op;
         return { newScore: op.newScore, newRedo: op.newRedo, ballsRemaining: op.ballsRemaining };
       });

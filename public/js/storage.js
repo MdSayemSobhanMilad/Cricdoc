@@ -227,11 +227,12 @@
 
   function isSwapEv(ev) { return !!ev && ev.type === 'swap'; }
   function isRevisionEv(ev) { return !!ev && ev.type === 'revision'; }
-  // Balls only (swap/revision events excluded) — drives the "N balls scored" label.
+  function isImpactEv(ev) { return !!ev && ev.type === 'impact'; }
+  // Balls only (swap/revision/impact events excluded) — drives the "N balls scored" label.
   function ballCount(score) {
     if (!score || !score.innings) return 0;
     return score.innings.reduce(function (n, inn) {
-      return n + (inn.balls || []).filter(function (b) { return !isSwapEv(b) && !isRevisionEv(b); }).length;
+      return n + (inn.balls || []).filter(function (b) { return !isSwapEv(b) && !isRevisionEv(b) && !isImpactEv(b); }).length;
     }, 0);
   }
   // Mirror a revision event's target/limit onto the innings meta
@@ -346,6 +347,21 @@
       return { ok: true, newScore: s, newRedo: [], newMatchStatus: null,
         target: ev.target, ballsRemaining: ballCount(s), eventsRemaining: eventCount(s) };
     },
+    // Impact-player substitution (FR-SCO-38): append an impact event
+    // to the current innings. The caller validates eligibility
+    // (Scoring.validateImpact on the replayed state); this op only
+    // records it. Like a new ball, it clears the redo stack, and
+    // undo pops it like any other event.
+    applyImpactSub: function (score, redoStack, sub) {
+      if (!score || !score.innings || !score.innings.length) return { ok: false, reason: 'no-score' };
+      if (!sub || !sub.teamId || !sub.inId || !sub.outId) return { ok: false, reason: 'bad-impact-sub' };
+      var s = deepClone(score);
+      var ev = { type: 'impact', at: sub.at || null, teamId: sub.teamId,
+        inId: sub.inId, outId: sub.outId, betweenInnings: !!sub.betweenInnings };
+      s.innings[s.currentInnings].balls.push(ev);
+      return { ok: true, newScore: s, newRedo: [], newMatchStatus: null,
+        ballsRemaining: ballCount(s), eventsRemaining: eventCount(s) };
+    },
     applyUndo: function (score, redoStack, matchStatus) {
       if (!score || !score.innings || !score.innings.length || matchStatus !== 'live') {
         return { ok: false, reason: 'nothing-to-undo' };
@@ -371,18 +387,19 @@
       if (!changed) return { ok: false, reason: 'nothing-to-undo' };
       var undoneSwap = isSwapEv(poppedBall);
       var undoneRevision = isRevisionEv(poppedBall);
+      var undoneImpact = isImpactEv(poppedBall);
       if (eventCount(s) === 0) {
         return { ok: true, newScore: null, newMatchStatus: 'upcoming',
           newRedo: (redoStack || []).concat([{ kind: 'restore', score: snapshotBefore }]),
           ballsRemaining: 0, inningsReopened: inningsReopened,
-          matchResetToUpcoming: true, currentInnings: 0, undoneSwap: undoneSwap, undoneRevision: undoneRevision };
+          matchResetToUpcoming: true, currentInnings: 0, undoneSwap: undoneSwap, undoneRevision: undoneRevision, undoneImpact: undoneImpact };
       }
       s.status = 'live';
       return { ok: true, newScore: s, newMatchStatus: null,
         newRedo: (redoStack || []).concat([{ kind: 'ball', inningsIndex: s.currentInnings,
           ball: poppedBall, endedManually: endedManuallyWas, droppedInnings: droppedInnings }]),
         ballsRemaining: ballCount(s), inningsReopened: inningsReopened,
-        matchResetToUpcoming: false, currentInnings: s.currentInnings, undoneSwap: undoneSwap, undoneRevision: undoneRevision };
+        matchResetToUpcoming: false, currentInnings: s.currentInnings, undoneSwap: undoneSwap, undoneRevision: undoneRevision, undoneImpact: undoneImpact };
     },
     applyRedo: function (score, redoStack, matchStatus) {
       var stack = deepClone(redoStack || []);
@@ -419,7 +436,8 @@
         inningsRestored: inningsRestored, matchRestarted: matchRestarted,
         currentInnings: s.currentInnings,
         redoneSwap: entry.kind === 'ball' && isSwapEv(entry.ball),
-        redoneRevision: entry.kind === 'ball' && isRevisionEv(entry.ball) };
+        redoneRevision: entry.kind === 'ball' && isRevisionEv(entry.ball),
+        redoneImpact: entry.kind === 'ball' && isImpactEv(entry.ball) };
     }
   };
 
@@ -440,6 +458,19 @@
   // Scoring.validateSwap on the derived state before calling.
   function appendSwap(matchId, userId) {
     var res = scoreOps.applyAppendSwap(loadScore(matchId), loadRedo(matchId), nowISO());
+    if (!res.ok) return res;
+    saveRedo(matchId, res.newRedo);
+    saveScore(res.newScore, userId);
+    return { ok: true, ballsRemaining: res.ballsRemaining, eventsRemaining: res.eventsRemaining };
+  }
+
+  // Append an impact-player substitution event (FR-SCO-38). The
+  // caller validates via Scoring.validateImpact first. Like a new
+  // ball, it diverges from any undone timeline (redo cleared).
+  function appendImpactSub(matchId, sub, userId) {
+    var withAt = { teamId: sub && sub.teamId, inId: sub && sub.inId, outId: sub && sub.outId,
+      betweenInnings: !!(sub && sub.betweenInnings), at: nowISO() };
+    var res = scoreOps.applyImpactSub(loadScore(matchId), loadRedo(matchId), withAt);
     if (!res.ok) return res;
     saveRedo(matchId, res.newRedo);
     saveScore(res.newScore, userId);
@@ -843,7 +874,7 @@
     loadScore: loadScore, saveScore: saveScore, newScoreRecord: newScoreRecord,
     ballCount: ballCount, eventCount: eventCount, undoLastBall: undoLastBall,
     loadRedo: loadRedo, saveRedo: saveRedo, clearRedo: clearRedo, redoCount: redoCount,
-    redoLastBall: redoLastBall, appendBall: appendBall, appendSwap: appendSwap,
+    redoLastBall: redoLastBall, appendBall: appendBall, appendSwap: appendSwap, appendImpactSub: appendImpactSub,
     isStandalone: isStandalone, resolveMatchContext: resolveMatchContext,
     createStandaloneMatch: createStandaloneMatch, buildStandaloneMatch: buildStandaloneMatch,
     addStandalonePlayer: addStandalonePlayer, scoreOps: scoreOps,

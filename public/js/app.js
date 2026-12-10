@@ -168,6 +168,22 @@
     $('#modal-root').innerHTML = '';
     if (pendingRemoteRender) { pendingRemoteRender = false; render(); }
   }
+  // FLIP row-swap animation (FR-SCO-39): swap two sibling rows in
+  // the DOM, then animate each from its old offset to its new one
+  // (~200ms). Reduced-motion users and browsers without WAAPI get
+  // the instant swap. Order state itself is unchanged by this.
+  function flipSwapRows(a, b) {
+    var parent = a.parentNode;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var aTop = a.getBoundingClientRect().top, bTop = b.getBoundingClientRect().top;
+    if (a.nextSibling === b) parent.insertBefore(b, a); else parent.insertBefore(a, b);
+    if (reduce || !a.animate) return;
+    var aNew = a.getBoundingClientRect().top, bNew = b.getBoundingClientRect().top;
+    a.animate([{ transform: 'translateY(' + (aTop - aNew) + 'px)' }, { transform: 'translateY(0)' }],
+      { duration: 200, easing: 'ease-out' });
+    b.animate([{ transform: 'translateY(' + (bTop - bNew) + 'px)' }, { transform: 'translateY(0)' }],
+      { duration: 200, easing: 'ease-out' });
+  }
   function confirmModal(title, message, okLabel, onOk) {
     openModal('<h3>' + esc(title) + '</h3><p>' + esc(message) + '</p>' +
       '<div class="row" style="justify-content:flex-end;margin-top:1rem">' +
@@ -254,7 +270,7 @@
       score.innings.forEach(function (inn) {
         var state = replayInnings(t, m, inn);
         var batCard = Scoring.battingCard(state);
-        var didNotBat = (inn.battingOrder || []).filter(function (pid) {
+        var didNotBat = (state.config.battingOrder || []).filter(function (pid) {
           return !batCard.some(function (b) { return b.playerId === pid; });
         }).map(function (pid) { return playerName(t, pid); });
         var bowlTeamId = inn.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
@@ -272,7 +288,7 @@
           milestones: Milestones.computeInningsMilestones(state, names, { teamName: teamName(t, inn.battingTeamId) }).events,
           manhattan: series,
           wagon: wagon,
-          commentary: Commentary.commentaryEntries(state, names, { teamName: teamName(t, inn.battingTeamId) }) });
+          commentary: Commentary.commentaryEntries(state, names, { teamName: teamName(t, inn.battingTeamId), teamNames: teamNamesMap(t) }) });
         if (!isSO) {
           var pts = [{ x: 0, y: 0 }];
           series.overs.forEach(function (o) { pts.push({ x: o.cumulativeLegalBalls / 6, y: o.cumulativeRuns }); });
@@ -307,8 +323,13 @@
     var xis = null;
     if (m.teamAId && m.teamBId && m.playingXI && (m.playingXI[m.teamAId] || m.playingXI[m.teamBId])) {
       xis = [m.teamAId, m.teamBId].map(function (tid) {
+        var sub = (typeof ImpactPlayer !== 'undefined' && score) ? ImpactPlayer.subForTeam(score, tid) : null;
+        var named = (typeof ImpactPlayer !== 'undefined') ? ImpactPlayer.namedFor(m, tid) : null;
         return { teamName: teamName(t, tid), color: teamColor(t, tid),
-          players: (m.playingXI[tid] || []).map(function (pid) { return playerName(t, pid); }) };
+          players: (m.playingXI[tid] || []).map(function (pid) { return playerName(t, pid); }),
+          impact: sub
+            ? { name: playerName(t, sub.inId), replacedName: playerName(t, sub.outId), used: true }
+            : (named ? { name: playerName(t, named), replacedName: null, used: false } : null) };
       });
     }
     return Pdf.assembleScorecardModel({
@@ -405,7 +426,7 @@
         team1Id: score.innings[0].battingTeamId, team2Id: score.innings[1].battingTeamId,
         team1Name: teamName(t, score.innings[0].battingTeamId),
         team2Name: teamName(t, score.innings[1].battingTeamId),
-        maxWickets: Scoring.maxWicketsOf(st1),
+        maxWickets: Scoring.maxWicketsOf(st2),
         target: score.innings[1].target == null ? null : score.innings[1].target,
         revised: !!score.innings[1].revisedTarget
       });
@@ -2946,7 +2967,7 @@
     // shown until it is trimmed to exactly playersPerTeam. A
     // missing player can be added inline (squad edit permission).
     var canAddToSquad = ctx.isStandalone ? editable : (editable && can('team.manage', { tournament: t }));
-    html += '<div class="card"><h2>2 · Playing XIs &amp; batting order</h2><p class="small muted">Select exactly ' + ppt + ' players per team — or tap Select all, then trim. Use the up/down arrows to set batting order.</p>';
+    html += '<div class="card"><h2>2 · Playing XIs &amp; batting order</h2><p class="small muted">Select ' + ppt + ' players per team — or tap Select all, then trim. Fewer than ' + ppt + ' can start after confirmation; more than ' + ppt + ' blocks Save and Start. Use the up/down arrows to set batting order.</p>';
     [m.teamAId, m.teamBId].forEach(function (tid) {
       var squad = (t.players || []).filter(function (p) { return p.teamId === tid; });
       var xi = (m.playingXI && m.playingXI[tid]) || [];
@@ -2966,11 +2987,11 @@
           .concat(squad.filter(function (p) { return xi.indexOf(p.id) === -1; }));
         ordered.forEach(function (p) {
           var idx = xi.indexOf(p.id);
-          html += '<tr><td><input type="checkbox" data-xi-team="' + tid + '" data-xi-player="' + p.id + '"' + (idx !== -1 ? ' checked' : '') + (editable ? '' : ' disabled') + ' aria-label="Select ' + esc(p.name) + '"></td>' +
+          html += '<tr class="xi-row" data-xi-row="' + p.id + '" data-xi-team-row="' + tid + '"><td><input type="checkbox" data-xi-team="' + tid + '" data-xi-player="' + p.id + '"' + (idx !== -1 ? ' checked' : '') + (editable ? '' : ' disabled') + ' aria-label="Select ' + esc(p.name) + '"></td>' +
             '<td>' + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
             '<td>' + (idx !== -1 && editable
-              ? '<button class="btn btn-sm" data-move="-1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move up">' + ic('chevUp') + '</button> <span class="badge">' + (idx + 1) + '</span> <button class="btn btn-sm" data-move="1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move down">' + ic('chevDown') + '</button>'
-              : (idx !== -1 ? '<span class="badge">' + (idx + 1) + '</span>' : '')) + '</td></tr>';
+              ? '<button class="btn btn-sm" data-move="-1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move up">' + ic('chevUp') + '</button> <span class="badge" data-xi-pos>' + (idx + 1) + '</span> <button class="btn btn-sm" data-move="1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move down">' + ic('chevDown') + '</button>'
+              : (idx !== -1 ? '<span class="badge" data-xi-pos>' + (idx + 1) + '</span>' : '')) + '</td></tr>';
         });
         html += '</tbody></table></div>';
       }
@@ -2979,37 +3000,28 @@
           '<input type="text" name="pname" placeholder="Add a player to ' + esc(teamName(t, tid)) + '" aria-label="New player name for ' + esc(teamName(t, tid)) + '" style="flex:1" required>' +
           '<button class="btn btn-sm" type="submit">' + ic('plus') + 'Add player</button></div></form>';
       }
+      // Impact player (FR-SCO-38): optionally name one squad player
+      // outside the XI. Options are rebuilt live by refreshXIState
+      // from the unselected squad members.
+      html += '<div class="row" style="margin-top:.6rem"><label for="impact-' + tid + '">' + ic('swap') + ' ' + T('setup.impactPlayer') + '</label>' +
+        '<select id="impact-' + tid + '" data-impact-team="' + tid + '"' + (editable ? '' : ' disabled') + '></select>' +
+        '<span class="small muted">' + T('setup.impactHint') + '</span></div>';
     });
     if (editable) html += '<button class="btn btn-primary" id="xi-save" style="margin-top:.7rem">Save playing XIs</button>' +
       '<div id="xi-blockers" role="status" style="margin-top:.5rem"></div>';
     html += '</div>';
-    // Start innings
-    var xiA = (m.playingXI && m.playingXI[m.teamAId]) || [], xiB = (m.playingXI && m.playingXI[m.teamBId]) || [];
-    var ready = m.battingFirstTeamId && xiA.length === ppt && xiB.length === ppt;
+    // Start innings. The card body is rendered LIVE from the
+    // current selection by renderStartCard() (FR-SCO-37): Start
+    // enablement and the blocker alert always derive from the
+    // checkboxes as they are now — never latched from a previous
+    // save attempt or stale saved state.
     html += '<div class="card"><h2>3 · Start match</h2>';
     if (m.status === 'live') {
       html += '<p>Match is live.</p><a class="btn btn-primary" href="#/match/' + m.id + '/score">Open scoring</a>';
     } else if (m.status === 'completed') {
       html += '<p>Match completed. ' + esc(m.result ? m.result.text : '') + '</p>';
-    } else if (editable && ready) {
-      var batTeam = m.battingFirstTeamId, bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
-      var batXI = m.playingXI[batTeam], bowlXI = m.playingXI[bowlTeam];
-      function playerOpts(ids, sel) {
-        return ids.map(function (pid) {
-          var role = playerRole(t, pid);
-          return '<option value="' + pid + '"' + (sel === pid ? ' selected' : '') + '>' + esc(playerName(t, pid)) + (role ? ' (' + esc(role) + ')' : '') + '</option>';
-        }).join('');
-      }
-      html += '<form id="start-form"><div class="form-grid">' +
-        '<div><label for="open-striker">Opening striker (' + esc(teamName(t, batTeam)) + ')</label><select id="open-striker">' + playerOpts(batXI, batXI[0]) + '</select></div>' +
-        '<div><label for="open-nonstriker">Opening non-striker</label><select id="open-nonstriker">' + playerOpts(batXI, batXI[1]) + '</select></div>' +
-        '<div><label for="open-bowler">Opening bowler (' + esc(teamName(t, bowlTeam)) + ')</label><select id="open-bowler">' + playerOpts(bowlXI, bowlXI[bowlXI.length - 1]) + '</select></div></div>' +
-        '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Start innings 1 ' + ic('arrowRight') + '</button></form>' +
-        (Storage.redoCount(m.id) && can('match.score', { match: m, tournament: t })
-          ? '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-redo-setup">↪ Redo (' + Storage.redoCount(m.id) + ') — restore undone balls</button></div>'
-          : '');
     } else {
-      html += '<p class="muted" id="start-blockers">Complete the toss and select ' + ppt + ' players per team to start.</p>';
+      html += '<div id="start-card-body"></div>';
     }
     html += '</div>';
     // Scorers panel
@@ -3028,48 +3040,230 @@
       Storage.logActivity(user().id, 'match.toss', matchTitle(t, m));
       toast('Toss saved.'); render();
     };
-    $all('[data-move]', app).forEach(function (btn) {
-      btn.onclick = async function () {
-        var tid = btn.getAttribute('data-team'), pid = btn.getAttribute('data-player'), dir = Number(btn.getAttribute('data-move'));
-        var xi = m.playingXI[tid]; var i = xi.indexOf(pid); var j = i + dir;
-        if (j < 0 || j >= xi.length) return;
-        xi.splice(i, 1); xi.splice(j, 0, pid);
-        var res = await Storage.saveMatch(m);
-        if (saveFailed(res)) return;
-        render();
-      };
+    // --- Live XI state (FR-SCO-37) ---
+    // Everything on this page derives from the CURRENT checkbox
+    // selection: counts, status lines, the exceed alert, Save
+    // gating and the Start card are recomputed on every change.
+    // Nothing latches from a previous save attempt.
+    var impactChoice = {};
+    [m.teamAId, m.teamBId].forEach(function (tid) {
+      impactChoice[tid] = (m.impactPlayers && m.impactPlayers[tid]) || '';
     });
-    // Live XI state: counts, per-team status, Save gating and the
-    // Start card blockers all follow the checkboxes, so Select-all
-    // over-selection blocks Start with the counts in plain sight.
+    var openPick = { striker: null, nonStriker: null, bowler: null };
     function checkedIds(tid) {
       return $all('[data-xi-team="' + tid + '"]:checked', app).map(function (c) { return c.getAttribute('data-xi-player'); });
     }
-    function refreshXIState() {
-      var teams = [m.teamAId, m.teamBId].map(function (tid) {
+    function liveOrdered(tid) {
+      return XiSelect.orderSelection((m.playingXI && m.playingXI[tid]) || [], checkedIds(tid));
+    }
+    function liveState() {
+      return XiSelect.selectionState([m.teamAId, m.teamBId].map(function (tid) {
         return { name: teamName(t, tid), selectedIds: checkedIds(tid) };
+      }), ppt, !!m.battingFirstTeamId);
+    }
+    function validImpactChoices() {
+      var out = {};
+      [m.teamAId, m.teamBId].forEach(function (tid) {
+        var c = impactChoice[tid];
+        out[tid] = (c && liveOrdered(tid).indexOf(c) === -1) ? c : null;
       });
-      teams.forEach(function (tm, i) {
-        var tid = [m.teamAId, m.teamBId][i];
-        var a = XiSelect.assess(tm.selectedIds, ppt);
-        var badge = $('#xi-count-' + tid);
-        if (badge) badge.textContent = a.count + '/' + ppt + ' selected';
-        var st = $('#xi-status-' + tid);
-        if (st) { st.textContent = XiSelect.statusText(tm.selectedIds, ppt); st.className = 'xi-status small' + (a.over > 0 ? ' xi-over' : ''); }
+      return out;
+    }
+    // FLIP animation for batting-order rows (FR-SCO-39): swap the
+    // DOM rows, then animate each from its old position to its new
+    // one. Reduced-motion users (and browsers without WAAPI) get
+    // the instant swap. (Shared helper: flipSwapRows, top-level.)
+    function updateXiPosBadges(tid) {
+      var pos = 0;
+      $all('[data-xi-team-row="' + tid + '"]', app).forEach(function (row) {
+        var box = row.querySelector('[data-xi-team]');
+        var badge = row.querySelector('[data-xi-pos]');
+        if (!badge) return;
+        if (box && box.checked) { pos++; badge.textContent = pos; }
       });
-      var anyOver = teams.some(function (tm) { return XiSelect.assess(tm.selectedIds, ppt).over > 0; });
-      var blockers = XiSelect.startBlockers(teams, ppt, !!m.battingFirstTeamId);
-      var saveBtn = $('#xi-save');
-      if (saveBtn) {
-        saveBtn.disabled = anyOver;
-        saveBtn.title = anyOver ? 'Trim the selection to ' + ppt + ' per team first' : '';
+    }
+    $all('[data-move]', app).forEach(function (btn) {
+      btn.onclick = function () {
+        var tid = btn.getAttribute('data-team'), pid = btn.getAttribute('data-player'), dir = Number(btn.getAttribute('data-move'));
+        var swapped = XiSelect.swapOrder(liveOrdered(tid), pid, dir);
+        if (!swapped) return;
+        m.playingXI = m.playingXI || {};
+        m.playingXI[tid] = swapped;
+        var row = btn.closest ? btn.closest('tr') : null;
+        var sib = row ? (dir < 0 ? row.previousElementSibling : row.nextElementSibling) : null;
+        if (row && sib && sib.getAttribute('data-xi-row')) {
+          flipSwapRows(row, sib);
+          btn.focus();
+        } else { render(); return; }
+        updateXiPosBadges(tid);
+        refreshXIState();
+        // Persist the new order only while the selection is within
+        // the limit (saved XIs never exceed it); the in-memory
+        // order above still drives the live Start card.
+        if (!liveState().anyOver) {
+          Storage.saveMatch(m).then(function (res) { if (saveFailed(res)) render(); });
+        }
+      };
+    });
+    function refreshImpactOptions() {
+      [m.teamAId, m.teamBId].forEach(function (tid) {
+        var sel = $('[data-impact-team="' + tid + '"]', app);
+        if (!sel) return;
+        var selected = checkedIds(tid);
+        var candidates = (t.players || []).filter(function (p) {
+          return p.teamId === tid && selected.indexOf(p.id) === -1;
+        });
+        if (impactChoice[tid] && !candidates.some(function (p) { return p.id === impactChoice[tid]; })) {
+          impactChoice[tid] = '';
+        }
+        sel.innerHTML = '<option value="">' + T('setup.noImpactPlayer') + '</option>' +
+          candidates.map(function (p) {
+            return '<option value="' + p.id + '"' + (impactChoice[tid] === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+          }).join('');
+        sel.value = impactChoice[tid] || '';
+      });
+    }
+    $all('[data-impact-team]', app).forEach(function (sel) {
+      sel.onchange = function () { impactChoice[sel.getAttribute('data-impact-team')] = sel.value; };
+    });
+    // Start card, rebuilt from the live selection on every change:
+    // blockers text is always rewritten (never left stale), and
+    // the start form appears as soon as the selection can start.
+    function renderStartCard(state) {
+      var body = $('#start-card-body', app);
+      if (!body) return;
+      if (!editable) {
+        body.innerHTML = '<p class="muted">Complete the toss and select ' + ppt + ' players per team to start.</p>';
+        return;
       }
-      var bl = $('#xi-blockers');
-      if (bl) bl.innerHTML = blockers.length
-        ? '<p class="small xi-over">' + ic('warning') + 'Cannot start yet: ' + blockers.map(esc).join(' ') + '</p>'
-        : '<p class="small">' + ic('check') + 'Both XIs are ready — save to start.</p>';
-      var sb = $('#start-blockers');
-      if (sb && blockers.length) sb.textContent = 'Cannot start yet: ' + blockers.join(' ');
+      if (!state.canStart) {
+        body.innerHTML = '<p class="muted" id="start-blockers">' + esc(state.alertText) + '</p>';
+        return;
+      }
+      var batTeam = m.battingFirstTeamId, bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
+      var batXI = liveOrdered(batTeam), bowlXI = liveOrdered(bowlTeam);
+      if (batXI.indexOf(openPick.striker) === -1) openPick.striker = batXI[0];
+      if (batXI.indexOf(openPick.nonStriker) === -1 || openPick.nonStriker === openPick.striker) {
+        openPick.nonStriker = batXI.filter(function (id) { return id !== openPick.striker; })[0];
+      }
+      if (bowlXI.indexOf(openPick.bowler) === -1) openPick.bowler = bowlXI[bowlXI.length - 1];
+      function playerOpts(ids, sel) {
+        return ids.map(function (pid) {
+          var role = playerRole(t, pid);
+          return '<option value="' + pid + '"' + (sel === pid ? ' selected' : '') + '>' + esc(playerName(t, pid)) + (role ? ' (' + esc(role) + ')' : '') + '</option>';
+        }).join('');
+      }
+      body.innerHTML = (state.needsConfirm
+        ? '<p class="small xi-over">' + ic('warning') + T('setup.shortNote') + '</p>' : '') +
+        '<form id="start-form"><div class="form-grid">' +
+        '<div><label for="open-striker">Opening striker (' + esc(teamName(t, batTeam)) + ')</label><select id="open-striker">' + playerOpts(batXI, openPick.striker) + '</select></div>' +
+        '<div><label for="open-nonstriker">Opening non-striker</label><select id="open-nonstriker">' + playerOpts(batXI, openPick.nonStriker) + '</select></div>' +
+        '<div><label for="open-bowler">Opening bowler (' + esc(teamName(t, bowlTeam)) + ')</label><select id="open-bowler">' + playerOpts(bowlXI, openPick.bowler) + '</select></div></div>' +
+        '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Start innings 1 ' + ic('arrowRight') + '</button></form>' +
+        (Storage.redoCount(m.id) && can('match.score', { match: m, tournament: t })
+          ? '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-redo-setup">Redo (' + Storage.redoCount(m.id) + ') — restore undone balls</button></div>'
+          : '');
+      $('#open-striker', app).onchange = function () { openPick.striker = this.value; };
+      $('#open-nonstriker', app).onchange = function () { openPick.nonStriker = this.value; };
+      $('#open-bowler', app).onchange = function () { openPick.bowler = this.value; };
+      $('#start-form', app).onsubmit = onStartSubmit;
+      var brs = $('#btn-redo-setup', app);
+      if (brs) brs.onclick = onRedoSetup;
+    }
+    function refreshXIState() {
+      var state = liveState();
+      state.teams.forEach(function (a, i) {
+        var tid = [m.teamAId, m.teamBId][i];
+        var badge = $('#xi-count-' + tid, app);
+        if (badge) badge.textContent = a.count + '/' + ppt + ' selected';
+        var st = $('#xi-status-' + tid, app);
+        if (st) { st.textContent = XiSelect.statusText(checkedIds(tid), ppt); st.className = 'xi-status small' + (a.over > 0 ? ' xi-over' : ''); }
+      });
+      var saveBtn = $('#xi-save', app);
+      if (saveBtn) {
+        saveBtn.disabled = !state.canSave;
+        saveBtn.title = state.canSave ? '' : 'Trim the selection to ' + ppt + ' per team first';
+      }
+      var bl = $('#xi-blockers', app);
+      if (bl) {
+        if (state.hardBlockers.length) {
+          bl.innerHTML = '<p class="small xi-over">' + ic('warning') + esc(state.alertText) + '</p>';
+        } else if (state.needsConfirm) {
+          bl.innerHTML = '<p class="small xi-over">' + ic('warning') + T('setup.shortNote') + '</p>';
+        } else {
+          bl.innerHTML = '<p class="small">' + ic('check') + 'Both XIs are ready — save or start.</p>';
+        }
+      }
+      refreshImpactOptions();
+      renderStartCard(state);
+    }
+    // Short-XI confirmation (FR-SCO-37): starting with fewer
+    // players than the squad size asks first, naming the short
+    // team(s); Go back returns to the picker untouched.
+    function openShortConfirm(state, onContinue) {
+      var lines = state.shortTeams.map(function (st) {
+        return T('setup.shortLine', { team: st.name, count: num(st.count), limit: num(st.limit), short: num(st.under) });
+      });
+      openModal('<h3>' + T('setup.shortTitle') + '</h3>' +
+        lines.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') +
+        '<p>' + T('setup.shortAsk') + '</p>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:1rem">' +
+        '<button class="btn" id="short-back">' + T('setup.goBack') + '</button>' +
+        '<button class="btn btn-primary" id="short-continue">' + T('setup.continue') + '</button></div>');
+      $('#short-back').onclick = closeModal;
+      $('#short-continue').onclick = function () { closeModal(); onContinue(); };
+    }
+    async function proceedStart(striker, nonStriker, bowler) {
+      // Persist the live XIs + impact choices first, so the match
+      // starts from exactly what the scorer sees selected.
+      [m.teamAId, m.teamBId].forEach(function (tid) { m.playingXI[tid] = liveOrdered(tid); });
+      m.impactPlayers = validImpactChoices();
+      var resSave = await Storage.saveMatch(m);
+      if (saveFailed(resSave)) return;
+      var batTeam = m.battingFirstTeamId, bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
+      var score = Storage.loadScore(m.id) || Storage.newScoreRecord(m.id);
+      score.innings = [{ battingTeamId: batTeam, bowlingTeamId: bowlTeam,
+        battingOrder: m.playingXI[batTeam].slice(), bowlingXI: m.playingXI[bowlTeam].slice(),
+        openingStrikerId: striker, openingNonStrikerId: nonStriker, openingBowlerId: bowler,
+        maxWickets: m.playingXI[batTeam].length - 1,
+        impactPlayers: m.impactPlayers, impactUsed: {},
+        target: null, balls: [] }];
+      score.currentInnings = 0; score.status = 'live';
+      // startMatch persists score + live status (+ tournament draft ->
+      // ongoing) and clears the redo stack (manual start diverges).
+      var res = await Storage.startMatch(m, score, ctx.isStandalone ? null : t);
+      if (!res.ok) {
+        if (res.reason === 'already-started') {
+          toast('Match already started by another scorer — opening scoring.', 'error');
+          navigate('#/match/' + m.id + '/score'); render(); return;
+        }
+        return toast(res.error || 'Could not start the match.', 'error');
+      }
+      Storage.logActivity(user().id, 'match.start', matchTitle(t, m));
+      toast('Match started. Good luck!'); navigate('#/match/' + m.id + '/score');
+    }
+    async function onStartSubmit(e) {
+      e.preventDefault();
+      if (!can('match.setup', { match: m, tournament: t })) return toast('Not allowed.', 'error');
+      var state = liveState();
+      if (!state.canStart) { toast(state.alertText || 'Cannot start yet.', 'error'); refreshXIState(); return; }
+      var striker = $('#open-striker', app).value, nonStriker = $('#open-nonstriker', app).value, bowler = $('#open-bowler', app).value;
+      if (striker === nonStriker) return toast('Opening batters must differ.', 'error');
+      if (state.needsConfirm) {
+        openShortConfirm(state, function () { proceedStart(striker, nonStriker, bowler); });
+        return;
+      }
+      proceedStart(striker, nonStriker, bowler);
+    }
+    async function onRedoSetup() {
+      var res = await Storage.scoreRedo(m.id, user(), null);
+      if (!res.ok) {
+        if (res.conflict) { toast('Score updated by another scorer — refreshed.', 'error'); render(); return; }
+        return toast(res.reason === 'match-completed' ? 'Match is completed — redo is locked.' : 'Nothing to redo.', 'error');
+      }
+      Storage.logActivity(user().id, 'match.redo', matchTitle(t, m) + ' · match restarted from setup');
+      toast('Match restarted — undone balls restored.');
+      navigate('#/match/' + m.id + '/score'); render();
     }
     $all('[data-xi-team]', app).forEach(function (box) { box.onchange = refreshXIState; });
     $all('[data-xi-all]', app).forEach(function (btn) {
@@ -3115,7 +3309,16 @@
         Storage.logActivity(user().id, 'player.add', matchTitle(t, m) + ': ' + name + ' (added at match setup)');
         m.playingXI = m.playingXI || {};
         var prev = m.playingXI[tid] || [];
-        m.playingXI[tid] = XiSelect.orderSelection(prev, checkedIds(tid).concat([newId]));
+        var orderedWithNew = XiSelect.orderSelection(prev, checkedIds(tid).concat([newId]));
+        if (orderedWithNew.length > ppt) {
+          // Squad updated, but an over-limit XI is never saved
+          // (FR-SCO-37): the new player appears unselected; trim
+          // the selection, then tick them.
+          toast(name + ' added to the squad. Selection is over the limit — trim it, then tick ' + name + '.', 'error');
+          render();
+          return;
+        }
+        m.playingXI[tid] = orderedWithNew;
         var res = await Storage.saveMatch(m);
         if (saveFailed(res)) return;
         toast(name + ' added and selected.');
@@ -3125,56 +3328,23 @@
     var xiSave = $('#xi-save');
     if (xiSave) xiSave.onclick = async function () {
       if (!editable) return toast('Not allowed.', 'error');
-      var ok = true;
-      [m.teamAId, m.teamBId].forEach(function (tid) {
-        var ordered = XiSelect.orderSelection((m.playingXI && m.playingXI[tid]) || [], checkedIds(tid));
-        if (ordered.length > ppt) { ok = false; toast(teamName(t, tid) + ': ' + ordered.length + ' selected, max ' + ppt + ' — remove ' + (ordered.length - ppt) + '.', 'error'); }
-        m.playingXI[tid] = ordered;
-      });
-      if (!ok) { refreshXIState(); return; }
+      // Hard block while over the limit (FR-SCO-37): reject without
+      // mutating the saved XIs, so correcting the selection afterwards
+      // clears the alert and re-enables Start (no latched state).
+      var state = liveState();
+      if (state.anyOver) {
+        toast(state.alertText, 'error');
+        refreshXIState();
+        return;
+      }
+      [m.teamAId, m.teamBId].forEach(function (tid) { m.playingXI[tid] = liveOrdered(tid); });
+      m.impactPlayers = validImpactChoices();
       var res = await Storage.saveMatch(m);
       if (saveFailed(res)) return;
       Storage.logActivity(user().id, 'match.xi', matchTitle(t, m));
       toast('Playing XIs saved.'); render();
     };
     refreshXIState();
-    var sf = $('#start-form');
-    if (sf) sf.onsubmit = async function (e) {
-      e.preventDefault();
-      if (!can('match.setup', { match: m, tournament: t })) return toast('Not allowed.', 'error');
-      var striker = $('#open-striker').value, nonStriker = $('#open-nonstriker').value, bowler = $('#open-bowler').value;
-      if (striker === nonStriker) return toast('Opening batters must differ.', 'error');
-      var batTeam = m.battingFirstTeamId, bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
-      var score = Storage.loadScore(m.id) || Storage.newScoreRecord(m.id);
-      score.innings = [{ battingTeamId: batTeam, bowlingTeamId: bowlTeam,
-        battingOrder: m.playingXI[batTeam].slice(), bowlingXI: m.playingXI[bowlTeam].slice(),
-        openingStrikerId: striker, openingNonStrikerId: nonStriker, openingBowlerId: bowler,
-        target: null, balls: [] }];
-      score.currentInnings = 0; score.status = 'live';
-      // startMatch persists score + live status (+ tournament draft ->
-      // ongoing) and clears the redo stack (manual start diverges).
-      var res = await Storage.startMatch(m, score, ctx.isStandalone ? null : t);
-      if (!res.ok) {
-        if (res.reason === 'already-started') {
-          toast('Match already started by another scorer — opening scoring.', 'error');
-          navigate('#/match/' + m.id + '/score'); render(); return;
-        }
-        return toast(res.error || 'Could not start the match.', 'error');
-      }
-      Storage.logActivity(user().id, 'match.start', matchTitle(t, m));
-      toast('Match started. Good luck!'); navigate('#/match/' + m.id + '/score');
-    };
-    var brs2 = $('#btn-redo-setup');
-    if (brs2) brs2.onclick = async function () {
-      var res = await Storage.scoreRedo(m.id, user(), null);
-      if (!res.ok) {
-        if (res.conflict) { toast('Score updated by another scorer — refreshed.', 'error'); render(); return; }
-        return toast(res.reason === 'match-completed' ? 'Match is completed — redo is locked.' : 'Nothing to redo.', 'error');
-      }
-      Storage.logActivity(user().id, 'match.redo', matchTitle(t, m) + ' · match restarted from setup');
-      toast('Match restarted — undone balls restored.');
-      navigate('#/match/' + m.id + '/score'); render();
-    };
     wireScorersPanel(app, t, m);
     if (ctx.isStandalone) wireStandaloneTeams(app, m, ppt, editable);
   }
@@ -3388,36 +3558,51 @@
           (!s.inningsEnded && RevisedTarget.parLine(s.revisedTarget, s)
             ? ' · ' + esc(RevisedTarget.parLine(s.revisedTarget, s)) : '') + '</div>'
         : '');
+    // Impact substitutions in this innings (FR-SCO-38), shown
+    // under the score head; markers also ride the batting/bowling
+    // rows and the Playing XIs card.
+    (state.impactSubs || []).forEach(function (sub) {
+      html += '<div class="rain-line">' + ic('swap') + ' ' +
+        T('match.impactReplacedLine', { in: esc(playerName(t, sub.inId)), out: esc(playerName(t, sub.outId)) }) +
+        ' (' + esc(teamName(t, sub.teamId)) + ')</div>';
+    });
     // Live milestone banners (fifty/hundred, five-for, hat-trick,
     // and near-misses) under the score while the innings is live.
     if (typeof Milestones !== 'undefined' && !(opts && opts.hideLatest)) {
-      html += Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      html += Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });
     }
     // Latest auto-commentary line under the live score (the scoring
     // page shows it in its top card instead, hence hideLatest there).
     if (typeof Commentary !== 'undefined' && !(opts && opts.hideLatest)) {
-      html += Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      html += Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });
     }
     // Batting
     html += '<h3>' + T('match.batting') + '</h3><div class="table-wrap"><table><thead><tr><th>' + T('match.batter') + '</th><th>' + T('match.dismissal') + '</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody>';
     var batCard = Scoring.battingCard(state);
     if (!batCard.length) html += '<tr><td colspan="7" class="muted">' + T('match.noBattersYet') + '</td></tr>';
     batCard.forEach(function (b) {
-      html += '<tr' + (b.isStriker ? ' class="striker-row"' : '') + '><td>' + playerAvatarHTML(b.name, batColor, 'sm') + esc(b.name) + (b.isStriker ? ' *' : '') + '</td>' +
-        '<td class="small">' + esc(b.dismissal) + '</td><td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.balls + '</td>' +
+      html += '<tr' + (b.isStriker ? ' class="striker-row"' : '') + '><td>' + playerAvatarHTML(b.name, batColor, 'sm') + esc(b.name) + (b.isStriker ? ' *' : '') +
+        (b.isImpactIn ? ' <span class="badge impact-badge">' + T('match.impactBadge') + '</span>' : '') + '</td>' +
+        '<td class="small">' + esc(b.dismissal) + (b.replacedByImpact ? ' · ' + T('match.replacedByImpact') : '') + '</td><td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.balls + '</td>' +
         '<td class="num">' + b.fours + '</td><td class="num">' + b.sixes + '</td><td class="num">' + b.strikeRate.toFixed(1) + '</td></tr>';
     });
     html += '</tbody></table></div>';
-    var yetToBat = (innMeta.battingOrder || []).filter(function (pid) {
+    var yetToBat = (state.config.battingOrder || []).filter(function (pid) {
       return !batCard.some(function (b) { return b.playerId === pid; });
     });
     if (yetToBat.length) html += '<p class="small muted">' + T('match.yetToBat') + ': ' + yetToBat.map(function (pid) { return playerAvatarHTML(playerName(t, pid), batColor, 'sm') + esc(playerName(t, pid)); }).join(', ') + '</p>';
+    var batSub = (state.impactSubs || []).filter(function (sub) { return sub.teamId === innMeta.battingTeamId; })[0];
+    if (batSub && !batCard.some(function (b) { return b.playerId === batSub.outId; })) {
+      html += '<p class="small muted">' + T('match.replacedByImpact') + ': ' + esc(playerName(t, batSub.outId)) + '</p>';
+    }
     // Bowling
     html += '<h3>' + T('match.bowling') + '</h3><div class="table-wrap"><table><thead><tr><th>' + T('match.bowler') + '</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead><tbody>';
     var bowlCard = Scoring.bowlingCard(state);
     if (!bowlCard.length) html += '<tr><td colspan="6" class="muted">' + T('match.noBowlingYet') + '</td></tr>';
     bowlCard.forEach(function (b) {
-      html += '<tr><td>' + playerAvatarHTML(b.name, bowlColor, 'sm') + esc(b.name) + '</td><td class="num">' + b.overs + '</td><td class="num">' + b.maidens + '</td>' +
+      html += '<tr><td>' + playerAvatarHTML(b.name, bowlColor, 'sm') + esc(b.name) +
+        (b.isImpactIn ? ' <span class="badge impact-badge">' + T('match.impactBadge') + '</span>' : '') +
+        (b.replacedByImpact ? ' <span class="small muted">(' + T('match.replacedByImpact') + ')</span>' : '') + '</td><td class="num">' + b.overs + '</td><td class="num">' + b.maidens + '</td>' +
         '<td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wickets + '</strong></td><td class="num">' + b.economy.toFixed(2) + '</td></tr>';
     });
     html += '</tbody></table></div>';
@@ -3435,12 +3620,12 @@
       if (pshipHTML) html += '<h3>' + T('match.partnerships') + '</h3>' + pshipHTML;
     }
     if (typeof Milestones !== 'undefined') {
-      var msHTML = Milestones.milestonesHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      var msHTML = Milestones.milestonesHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });
       if (msHTML) html += '<h3>' + T('match.milestones') + '</h3>' + msHTML;
     }
     html += '<h3>' + T('match.ballByBall') + '</h3>' + overHistoryHTML(state);
     if (typeof Commentary !== 'undefined') {
-      var commHTML = Commentary.commentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      var commHTML = Commentary.commentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });
       if (commHTML) html += '<h3>' + T('match.commentary') + '</h3>' + commHTML;
     }
     if (typeof ShotDirection !== 'undefined') {
@@ -3701,12 +3886,22 @@
       html += '<p class="small muted">Last updated by ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) +
         (m.status === 'live' ? ' · This page updates automatically as the scorer enters balls.' : '') + '</p>';
     }
-    // Playing XIs
+    // Playing XIs (with impact player markers, FR-SCO-38)
     if (m.teamAId && m.teamBId && m.playingXI && (m.playingXI[m.teamAId] || m.playingXI[m.teamBId])) {
       html += '<div class="card"><h3>Playing XIs</h3><div class="grid grid-2">';
       [m.teamAId, m.teamBId].forEach(function (tid) {
+        var sub = (typeof ImpactPlayer !== 'undefined' && score) ? ImpactPlayer.subForTeam(score, tid) : null;
+        var named = (typeof ImpactPlayer !== 'undefined') ? ImpactPlayer.namedFor(m, tid) : null;
         html += '<div><strong>' + esc(teamName(t, tid)) + '</strong><ol>' +
-          ((m.playingXI[tid] || []).map(function (pid) { return '<li>' + esc(playerName(t, pid)) + '</li>'; }).join('') || '<li class="muted">Not selected</li>') + '</ol></div>';
+          ((m.playingXI[tid] || []).map(function (pid) {
+            return '<li>' + esc(playerName(t, pid)) +
+              (sub && sub.outId === pid ? ' <span class="small muted">(' + T('match.replacedByImpact') + ')</span>' : '') + '</li>';
+          }).join('') || '<li class="muted">Not selected</li>') + '</ol>' +
+          (sub
+            ? '<p class="small">' + ic('swap') + ' ' + T('match.impactUsed', { in: esc(playerName(t, sub.inId)), out: esc(playerName(t, sub.outId)) }) + '</p>'
+            : (named
+              ? '<p class="small">' + ic('swap') + ' ' + T('match.impactPlayer') + ': ' + esc(playerName(t, named)) + ' <span class="badge impact-badge">' + T('match.impactBadge') + '</span></p>'
+              : '')) + '</div>';
       });
       html += '</div></div>';
     }
@@ -3796,6 +3991,33 @@
     return { score: score, state: state, innMeta: innMeta };
   }
 
+  // Impact player card (FR-SCO-38) for the scoring page: one row
+  // per team that named an impact player — bring-in button while
+  // unused, the substitution line once used. Hidden in super overs
+  // and after innings 2 ends.
+  function impactCardHTML(t, m, score, state, innMeta) {
+    if (typeof ImpactPlayer === 'undefined' || !state) return '';
+    if (Scoring.isSuperOverInnings(innMeta)) return '';
+    var ended = Scoring.summary(state).inningsEnded;
+    var between = ended && score.currentInnings === 0;
+    if (ended && !between) return '';
+    var rows = [m.teamAId, m.teamBId].map(function (tid) {
+      var sub = ImpactPlayer.subForTeam(score, tid);
+      if (sub) {
+        return '<p class="small" style="margin:.3rem 0">' + ic('swap') + ' ' +
+          T('match.impactUsed', { in: esc(playerName(t, sub.inId)), out: esc(playerName(t, sub.outId)) }) +
+          ' (' + esc(teamName(t, tid)) + ')</p>';
+      }
+      var named = ImpactPlayer.namedFor(m, tid);
+      if (!named) return '';
+      return '<div class="row spread" style="margin:.3rem 0"><span><strong>' + esc(teamName(t, tid)) + '</strong> · ' +
+        T('match.impactPlayer') + ': ' + esc(playerName(t, named)) + '</span>' +
+        '<button class="btn btn-sm btn-primary" type="button" data-impact-bring="' + tid + '">' + ic('swap') + ' ' + T('match.bringImpact') + '</button></div>';
+    }).filter(Boolean);
+    if (!rows.length) return '';
+    return '<div class="card impact-card"><h3 style="margin-top:0">' + ic('swap') + ' ' + T('match.impactPlayer') + '</h3>' + rows.join('') + '</div>';
+  }
+
   function viewScoring(app, id) {
     var m = Storage.getMatch(id);
     if (!m) { app.innerHTML = '<div class="empty"><h2>Match not found</h2></div>'; return; }
@@ -3853,10 +4075,10 @@
           ' · ' + esc(ShotDirection.lastShot(state).label) + ' — ' + esc(playerName(t, ShotDirection.lastShot(state).playerId)) + '</div>'
         : '') +
       (typeof Commentary !== 'undefined'
-        ? Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeamName })
+        ? Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeamName, teamNames: teamNamesMap(t, m) })
         : '') +
       (typeof Milestones !== 'undefined'
-        ? Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeamName })
+        ? Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeamName, teamNames: teamNamesMap(t, m) })
         : '') +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
@@ -3881,6 +4103,11 @@
           : '<p class="small muted" style="margin:.4rem 0 0">Shorten this chase after rain and set a fair revised target (resource model or proportional). The revision is recorded in the ball-by-ball log and can be undone.</p>') +
         '</div>';
     }
+
+    // Impact player (FR-SCO-38): bring-in card while the match is
+    // live (including the innings break), per team with a named,
+    // unused impact player; used substitutions stay visible.
+    html += impactCardHTML(t, m, score, state, innMeta);
 
     if (s.inningsEnded) {
       if (score.currentInnings === 0) {
@@ -3912,7 +4139,7 @@
         }).join('') : '<span class="muted">No batters available.</span>') + '</div>' +
         '<div class="row" style="margin-top:.7rem">' + undoRedoHTML(score, m.id) + '</div></div>';
     } else if (state.pendingBowler) {
-      var elig = Scoring.getEligibleBowlers(state, innMeta.bowlingXI);
+      var elig = Scoring.getEligibleBowlers(state, state.config.bowlingXI);
       html += '<div class="card"><h2>' + T('match.nextBowler') + '</h2><p class="muted">Over complete. Any player in the XI can bowl — including the wicket-keeper. Only bowlers who bowled the previous over or hit the max-overs limit are disabled.</p>' +
         '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode, I18n ? I18n.padLabels(lang) : null) + '</div><div class="row pick-row">' +
         elig.map(function (e) {
@@ -3947,6 +4174,59 @@
     html += '</div>'; // .scoring-view
     app.innerHTML = html;
     wireShareCard(app, scoringShareInfo);
+
+    // Impact player bring-in (FR-SCO-38): pick who is replaced
+    // (ineligible players disabled with the reason), confirm, then
+    // record the substitution event.
+    function openImpactModal(tid) {
+      var freshMatch = Storage.getMatch(m.id);
+      var cur = loadScoringState(t, freshMatch);
+      var st = cur.state;
+      var between = Scoring.summary(st).inningsEnded && cur.score.currentInnings === 0;
+      var named = ImpactPlayer.namedFor(freshMatch, tid);
+      if (!named) return toast('No impact player is named for this team.', 'error');
+      var reps = Scoring.impactReplaceable(st, tid, between);
+      openModal('<h3>' + ic('swap') + ' ' + T('match.bringImpact') + ' — ' + esc(teamName(t, tid)) + '</h3>' +
+        '<p>' + T('match.impactPlayer') + ': <strong>' + esc(playerName(t, named)) + '</strong></p>' +
+        '<label for="impact-out">' + T('match.chooseReplace') + '</label><select id="impact-out">' +
+        reps.map(function (r) {
+          return '<option value="' + r.playerId + '"' + (r.eligible ? '' : ' disabled') + '>' +
+            esc(playerName(t, r.playerId)) + (r.eligible ? '' : ' — ' + esc(r.reason)) + '</option>';
+        }).join('') + '</select>' +
+        '<p class="small muted" id="impact-confirm-text"></p>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:1rem">' +
+        '<button class="btn" id="impact-cancel">' + T('setup.goBack') + '</button>' +
+        '<button class="btn btn-primary" id="impact-ok">' + T('match.bringImpact') + '</button></div>');
+      function syncConfirm() {
+        var out = $('#impact-out').value;
+        $('#impact-confirm-text').textContent = out
+          ? T('match.impactConfirm', { in: playerName(t, named), out: playerName(t, out) }) : '';
+        $('#impact-ok').disabled = !out;
+      }
+      $('#impact-out').onchange = syncConfirm;
+      syncConfirm();
+      $('#impact-cancel').onclick = closeModal;
+      $('#impact-ok').onclick = async function () {
+        var outId = $('#impact-out').value;
+        if (!outId) return;
+        var res = await Storage.scoreImpactSub(m.id,
+          { teamId: tid, inId: named, outId: outId, betweenInnings: between }, user().id);
+        closeModal();
+        if (!res.ok) {
+          toast(res.error || 'Could not bring the impact player.', 'error');
+          refreshAfterSave();
+          return;
+        }
+        Storage.logActivity(user().id, 'match.impact',
+          matchTitle(t, m) + ' · ' + playerName(t, named) + ' replaces ' + playerName(t, outId));
+        toast(T('match.impactUsed', { in: playerName(t, named), out: playerName(t, outId) }));
+        if (between) scoringSession.inn2Order = null; // rebuild from effective XI
+        refreshAfterSave();
+      };
+    }
+    $all('[data-impact-bring]', app).forEach(function (btn) {
+      btn.onclick = function () { openImpactModal(btn.getAttribute('data-impact-bring')); };
+    });
 
     function refreshAfterSave() {
       var sc = Storage.loadScore(m.id);
@@ -4217,8 +4497,16 @@
     return /semi|final|quarter|knockout|eliminator|playoff/i.test(m.label || '');
   }
   function superOverFormHTML(t, m, score, cfg) {
-    var batXI = (m.playingXI && m.playingXI[cfg.batTeam]) || [];
-    var bowlXI = (m.playingXI && m.playingXI[cfg.bowlTeam]) || [];
+    // Nominations come from the EFFECTIVE XIs (impact substitutions
+    // applied): the impact player may be nominated, the replaced
+    // player may not.
+    var subs = (typeof ImpactPlayer !== 'undefined') ? ImpactPlayer.collectSubs(score) : [];
+    var batXI = (typeof ImpactPlayer !== 'undefined')
+      ? ImpactPlayer.effectiveXI((m.playingXI && m.playingXI[cfg.batTeam]) || [], subs, cfg.batTeam)
+      : ((m.playingXI && m.playingXI[cfg.batTeam]) || []);
+    var bowlXI = (typeof ImpactPlayer !== 'undefined')
+      ? ImpactPlayer.effectiveXI((m.playingXI && m.playingXI[cfg.bowlTeam]) || [], subs, cfg.bowlTeam)
+      : ((m.playingXI && m.playingXI[cfg.bowlTeam]) || []);
     function opts(ids, sel) {
       return ids.map(function (pid) {
         var role = playerRole(t, pid);
@@ -4312,13 +4600,19 @@
           batTeam = Scoring.superOverFirstBattingTeamId(sc.innings, round);
           bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
         }
-        var batXI = (m.playingXI && m.playingXI[batTeam]) || [];
+        var subsNow = (typeof ImpactPlayer !== 'undefined') ? ImpactPlayer.collectSubs(sc) : [];
+        var batXI = (typeof ImpactPlayer !== 'undefined')
+          ? ImpactPlayer.effectiveXI((m.playingXI && m.playingXI[batTeam]) || [], subsNow, batTeam)
+          : ((m.playingXI && m.playingXI[batTeam]) || []);
         batters.forEach(function (pid) {
           if (batXI.indexOf(pid) === -1) throw new Error('Nominated batters must be in the batting team\'s playing XI.');
         });
         return Scoring.buildSuperOverMeta({ round: round, part: part, battingTeamId: batTeam,
           bowlingTeamId: bowlTeam, batters: batters,
-          bowlingXI: (m.playingXI && m.playingXI[bowlTeam]) || [], bowlerId: bowler, target: target });
+          bowlingXI: (typeof ImpactPlayer !== 'undefined')
+            ? ImpactPlayer.effectiveXI((m.playingXI && m.playingXI[bowlTeam]) || [], subsNow, bowlTeam)
+            : ((m.playingXI && m.playingXI[bowlTeam]) || []),
+          bowlerId: bowler, target: target });
       }, user().id);
       if (!res.ok) {
         toast(res.reason === 'already-started' ? 'Super over already started by another scorer — refreshed.'
@@ -4341,8 +4635,14 @@
     var st1 = replayInnings(t, m, score.innings[0]);
     var s1 = Scoring.summary(st1);
     var fullBalls = settings.oversPerInnings * 6;
+    // Wickets resource is the CHASE team's: their effective XI
+    // size - 1 (short XIs and impact substitutions included).
+    var chaseTeamId = score.innings[0].bowlingTeamId;
+    var chaseXI = (typeof ImpactPlayer !== 'undefined')
+      ? ImpactPlayer.effectiveXI((m.playingXI || {})[chaseTeamId] || [], ImpactPlayer.collectSubs(score), chaseTeamId)
+      : ((m.playingXI || {})[chaseTeamId] || []);
     return { fullBalls: fullBalls, fullOvers: settings.oversPerInnings,
-      maxWickets: Scoring.maxWicketsOf(st1), s1: s1,
+      maxWickets: chaseXI.length ? chaseXI.length - 1 : Scoring.maxWicketsOf(st1), s1: s1,
       team1: { quotaBalls: s1.oversQuota != null ? s1.oversQuota * 6 : fullBalls,
         ballsFaced: s1.legalBalls, wicketsLost: s1.wickets, allOut: s1.allOut } };
   }
@@ -4474,8 +4774,13 @@
   function inningsBreakHTML(t, m, score, state1) {
     var s1 = Scoring.summary(state1);
     var batTeam = score.innings[0].bowlingTeamId, bowlTeam = score.innings[0].battingTeamId;
-    if (!scoringSession.inn2Order) scoringSession.inn2Order = (m.playingXI[batTeam] || []).slice();
+    // Batting order starts from the EFFECTIVE XI (impact
+    // substitutions applied, FR-SCO-38), keeping any order the
+    // scorer already arranged at the break.
+    var effBatXI = ImpactPlayer.effectiveXI(m.playingXI[batTeam] || [], ImpactPlayer.collectSubs(score), batTeam);
+    scoringSession.inn2Order = XiSelect.orderSelection(scoringSession.inn2Order || [], effBatXI);
     var order = scoringSession.inn2Order;
+    var effBowlXI = ImpactPlayer.effectiveXI(m.playingXI[bowlTeam] || [], ImpactPlayer.collectSubs(score), bowlTeam);
     function opts(ids, sel) {
       return ids.map(function (pid) {
         var role = playerRole(t, pid);
@@ -4497,13 +4802,13 @@
       s1.runs + '/' + s1.wickets + ' (' + s1.overs + ' ov). <strong>' + esc(teamName(t, batTeam)) + '</strong> need ' + (s1.runs + 1) + ' to win.</p>' + rainSection +
       '<h3>' + esc(teamName(t, batTeam)) + ' batting order</h3>' +
       order.map(function (pid, i) {
-        return '<div class="row"><span class="badge">' + (i + 1) + '</span><span style="flex:1">' + esc(playerName(t, pid)) + '</span>' +
-          '<button class="btn btn-sm" data-inn2-move="-1" data-player="' + pid + '">↑</button><button class="btn btn-sm" data-inn2-move="1" data-player="' + pid + '">↓</button></div>';
+        return '<div class="row xi-row" data-inn2-row="' + pid + '"><span class="badge" data-inn2-pos>' + (i + 1) + '</span><span style="flex:1">' + esc(playerName(t, pid)) + '</span>' +
+          '<button class="btn btn-sm" data-inn2-move="-1" data-player="' + pid + '" aria-label="Move up">' + ic('chevUp') + '</button><button class="btn btn-sm" data-inn2-move="1" data-player="' + pid + '" aria-label="Move down">' + ic('chevDown') + '</button></div>';
       }).join('') +
       '<form id="inn2-form"><div class="form-grid">' +
       '<div><label for="inn2-striker">Opening striker</label><select id="inn2-striker">' + opts(order, order[0]) + '</select></div>' +
       '<div><label for="inn2-nonstriker">Opening non-striker</label><select id="inn2-nonstriker">' + opts(order, order[1]) + '</select></div>' +
-      '<div><label for="inn2-bowler">Opening bowler (' + esc(teamName(t, bowlTeam)) + ')</label><select id="inn2-bowler">' + opts(m.playingXI[bowlTeam] || [], (m.playingXI[bowlTeam] || []).slice(-1)[0]) + '</select></div></div>' +
+      '<div><label for="inn2-bowler">Opening bowler (' + esc(teamName(t, bowlTeam)) + ')</label><select id="inn2-bowler">' + opts(effBowlXI, effBowlXI.slice(-1)[0]) + '</select></div></div>' +
       '<div class="row" style="margin-top:.8rem"><button class="btn btn-primary" type="submit">Start innings 2 →</button>' +
       undoRedoHTML(score, m.id, 'Undo last ball of innings 1') + '</div></form></div>';
   }
@@ -4511,9 +4816,32 @@
     $all('[data-inn2-move]', app).forEach(function (btn) {
       btn.onclick = function () {
         var pid = btn.getAttribute('data-player'), dir = Number(btn.getAttribute('data-inn2-move'));
-        var order = scoringSession.inn2Order; var i = order.indexOf(pid), j = i + dir;
-        if (j < 0 || j >= order.length) return;
-        order.splice(i, 1); order.splice(j, 0, pid); render();
+        var swapped = XiSelect.swapOrder(scoringSession.inn2Order, pid, dir);
+        if (!swapped) return;
+        scoringSession.inn2Order = swapped;
+        // Animated row swap (FR-SCO-39), no full re-render: swap
+        // the DOM rows with a FLIP transition and renumber badges.
+        var row = btn.closest ? btn.closest('[data-inn2-row]') : null;
+        var sib = row ? (dir < 0 ? row.previousElementSibling : row.nextElementSibling) : null;
+        if (row && sib && sib.getAttribute('data-inn2-row')) {
+          flipSwapRows(row, sib);
+          btn.focus();
+          $all('[data-inn2-row]', app).forEach(function (r, i) {
+            var badge = r.querySelector('[data-inn2-pos]');
+            if (badge) badge.textContent = i + 1;
+          });
+          // Keep opening-batter selects in the new order.
+          var orderNow = scoringSession.inn2Order;
+          [['#inn2-striker', orderNow[0]], ['#inn2-nonstriker', orderNow[1]]].forEach(function (pair) {
+            var sel = $(pair[0], app);
+            if (!sel) return;
+            var cur = sel.value;
+            sel.innerHTML = orderNow.map(function (id) {
+              var role = playerRole(t, id);
+              return '<option value="' + id + '"' + (cur === id ? ' selected' : '') + '>' + esc(playerName(t, id)) + (role ? ' (' + esc(role) + ')' : '') + '</option>';
+            }).join('');
+          });
+        } else { render(); }
       };
     });
     // Rain revised-target preview (FR-SCO-30): recomputes from the
@@ -4565,9 +4893,17 @@
       var res = await Storage.startInnings2(m.id, function (sc) {
         var s1 = Scoring.summary(replayInnings(t, m, sc.innings[0]));
         var batTeam = sc.innings[0].bowlingTeamId, bowlTeam = sc.innings[0].battingTeamId;
+        // Effective XIs (impact substitutions applied, FR-SCO-38);
+        // the batting order keeps the scorer's break arrangement.
+        var subsNow = ImpactPlayer.collectSubs(sc);
+        var effBat = XiSelect.orderSelection(scoringSession.inn2Order || [],
+          ImpactPlayer.effectiveXI(m.playingXI[batTeam] || [], subsNow, batTeam));
         var meta = { battingTeamId: batTeam, bowlingTeamId: bowlTeam,
-          battingOrder: scoringSession.inn2Order.slice(), bowlingXI: (m.playingXI[bowlTeam] || []).slice(),
+          battingOrder: effBat,
+          bowlingXI: ImpactPlayer.effectiveXI(m.playingXI[bowlTeam] || [], subsNow, bowlTeam),
           openingStrikerId: striker, openingNonStrikerId: nonStriker, openingBowlerId: bowler,
+          maxWickets: effBat.length - 1,
+          impactPlayers: m.impactPlayers || {}, impactUsed: ImpactPlayer.usedMap(sc),
           target: s1.runs + 1, balls: [] };
         if (rainOn) {
           var ctx = rainContext(t, m, sc);
@@ -4636,7 +4972,7 @@
   function wicketModal(t, m, baseBall, applyAndSave) {
     var cur = loadScoringState(t, m);
     var state = cur.state;
-    var bowlingXI = cur.innMeta.bowlingXI;
+    var bowlingXI = cur.state.config.bowlingXI; // effective XI (impact substitutions applied)
     openModal('<h3>Wicket</h3>' +
       (state.freeHitNext ? '<p><span class="badge badge-freehit">FREE HIT</span> Only run-out / retired hurt allowed.</p>' : '') +
       '<label for="wk-type">Dismissal</label><select id="wk-type">' +
@@ -4677,12 +5013,11 @@
     if (user()) { navigate('#/dashboard'); return; }
     app.innerHTML = '<div class="brand-hero brand-hero-center"><img class="logo-img logo-img-hero" src="' + logoSrc() + '" alt="CricMan logo" width="72" height="72">' +
       '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
-      '<div class="card login-card"><h2 class="login-title">Login</h2><form id="login-form">' +
-      '<label for="li-user">Username</label><input type="text" id="li-user" autocomplete="username" required>' +
-      '<label for="li-pass">Password</label>' + passwordFieldHTML('li-pass', 'current-password') +
+      '<div class="card login-card"><h2 class="login-title">Login</h2><form id="login-form" autocomplete="off">' +
+      '<label for="li-user">Username</label><input type="text" id="li-user" autocomplete="off" required>' +
+      '<label for="li-pass">Password</label>' + passwordFieldHTML('li-pass', 'off') +
       '<button class="btn btn-primary" type="submit" style="margin-top:1rem;width:100%">Login</button></form>' +
-      '<p class="small muted" style="margin-top:1rem">Fresh install? Log in as <strong>admin / admin123</strong>, then change the password and create accounts for your scorers.<br>' +
-      'There is no public sign-up: an admin creates accounts. Visitors can watch matches without logging in.</p></div>';
+      '<p class="small muted" style="margin-top:1rem">There is no public sign-up: an admin creates accounts. Visitors can watch matches without logging in.</p></div>';
     wirePasswordToggles(app);
     $('#login-form').onsubmit = async function (e) {
       e.preventDefault();

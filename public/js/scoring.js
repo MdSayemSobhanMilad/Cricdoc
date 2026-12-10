@@ -44,6 +44,18 @@
  * originalTarget/originalOversLimit so replay starts from the
  * pre-revision values. Legacy innings have none of these fields.
  *
+ * Impact-player substitutions (FR-SCO-38) are NON-BALL events too:
+ * { type:'impact', at:ISO, teamId, inId, outId, betweenInnings? }.
+ * Each team may name one impact player at setup (outside the XI)
+ * and bring them in once, replacing an XI player who then takes
+ * no further part. Replay applies the swap to the effective
+ * batting order / bowling XI at the recorded point; the innings
+ * meta carries the named impact players and which teams already
+ * used theirs in earlier innings, so validation is exact on every
+ * replay. betweenInnings marks a substitution made at the break
+ * (recorded at the end of innings 1; innings 2 is then built from
+ * the effective XIs). Legacy matches have no impact fields.
+ *
  * Run accounting:
  *   normal:    total = batRuns; batter += batRuns; bowler += batRuns
  *   wide:      total = widePenalty + extraRuns; bowler += total; batter += 0; not a legal ball, not a ball faced
@@ -176,7 +188,11 @@
       freeHitNext: false, lastBallWasFreeHit: false,
       pendingBatterEnd: null, pendingBowler: false,
       inningsEnded: false, endReason: null,
-      nextBattingPos: 3
+      nextBattingPos: 3,
+      // Impact player (FR-SCO-38): teams that already used theirs
+      // (seeded from earlier innings via config) + this innings' subs.
+      impactUsed: clone(config.impactUsed || {}),
+      impactSubs: []
     };
     if (st.strikerId && batting[st.strikerId]) { batting[st.strikerId].batted = true; batting[st.strikerId].battingPos = 1; }
     if (st.nonStrikerId && batting[st.nonStrikerId]) { batting[st.nonStrikerId].batted = true; batting[st.nonStrikerId].battingPos = 2; }
@@ -370,6 +386,133 @@
     return { ok: true, state: state, computed: ev.computed };
   }
 
+  /* ---------------- Impact player (FR-SCO-38) ----------------
+   * One named impact player per team (outside the XI), brought in
+   * once to replace an XI player who then takes no further part:
+   * removed from the batting order (cannot bat or return from
+   * retired hurt) and from the bowling XI (cannot bowl or field).
+   * The impact player bats/bowls normally from the swap point.
+   * Restrictions: the replaced player cannot be at the crease, nor
+   * have bowled in the current over. A substitution at the innings
+   * break is recorded at the end of innings 1 with
+   * betweenInnings:true (the crease/over restrictions do not apply
+   * once the innings has ended). Super overs never take impact
+   * substitutions (they have their own nominations).
+   */
+  function isImpactEvent(ev) { return !!ev && ev.type === 'impact'; }
+
+  function impactName(state, id) {
+    var names = (state.config && state.config.playerNames) || {};
+    return names[id] || id || 'That player';
+  }
+
+  // Balls bowled so far in the current over (wides/no-balls count
+  // as bowled). currentOver.descriptions holds one entry per ball
+  // of the live over and resets when the over completes.
+  function ballsThisOver(state) {
+    return state.currentOver ? (state.currentOver.descriptions || []).length : 0;
+  }
+
+  function bowledInCurrentOver(state, playerId) {
+    var remaining = ballsThisOver(state);
+    if (!remaining || !playerId) return false;
+    for (var i = state.balls.length - 1; i >= 0 && remaining > 0; i--) {
+      var b = state.balls[i];
+      if (!b || b.type) continue; // non-ball events are not deliveries
+      remaining--;
+      if (b.bowlerId === playerId) return true;
+    }
+    return false;
+  }
+
+  // The effective XI a team fields right now (post-substitution):
+  // the batting order for the batting team, the bowling XI for the
+  // bowling team. applyImpact keeps config lists effective.
+  function effectiveTeamIds(state, teamId) {
+    if (teamId === state.config.battingTeamId) return (state.config.battingOrder || []).slice();
+    if (teamId === state.config.bowlingTeamId) return (state.config.bowlingXI || []).slice();
+    return [];
+  }
+
+  function validateImpact(state, ev) {
+    if (!ev || !ev.teamId || !ev.inId || !ev.outId) {
+      return { ok: false, error: 'Choose the player to replace.' };
+    }
+    if (state.config.superOver) {
+      return { ok: false, error: 'Impact players cannot be used in a super over.' };
+    }
+    if (ev.teamId !== state.config.battingTeamId && ev.teamId !== state.config.bowlingTeamId) {
+      return { ok: false, error: 'That team is not playing this innings.' };
+    }
+    var named = (state.config.impactPlayers || {})[ev.teamId] || null;
+    if (!named) return { ok: false, error: 'No impact player is named for this team.' };
+    if (ev.inId !== named) return { ok: false, error: 'Only the named impact player can come in.' };
+    if (state.impactUsed && state.impactUsed[ev.teamId]) {
+      return { ok: false, error: 'The impact player has already been used for this team.' };
+    }
+    var ids = effectiveTeamIds(state, ev.teamId);
+    if (ids.indexOf(ev.inId) !== -1) {
+      return { ok: false, error: impactName(state, ev.inId) + ' is already in the playing XI.' };
+    }
+    if (ids.indexOf(ev.outId) === -1) {
+      return { ok: false, error: 'Choose a player from the playing XI to replace.' };
+    }
+    if (state.inningsEnded) {
+      if (!ev.betweenInnings) return { ok: false, error: 'Innings has ended.' };
+      return { ok: true }; // break substitution: no crease/over restrictions
+    }
+    if (ev.outId === state.strikerId || ev.outId === state.nonStrikerId) {
+      return { ok: false, error: impactName(state, ev.outId) + ' is currently batting and cannot be replaced.' };
+    }
+    if (bowledInCurrentOver(state, ev.outId)) {
+      return { ok: false, error: impactName(state, ev.outId) + ' has bowled in this over and cannot be replaced until the over ends.' };
+    }
+    return { ok: true };
+  }
+
+  // Per-player replaceability for the scorer's picker: every
+  // effective-XI member with eligible flag + reason. Pass
+  // betweenInnings=true at the innings break.
+  function impactReplaceable(state, teamId, betweenInnings) {
+    return effectiveTeamIds(state, teamId).map(function (id) {
+      var v = validateImpact(state, { teamId: teamId, betweenInnings: !!betweenInnings,
+        inId: (state.config.impactPlayers || {})[teamId] || '__none__', outId: id });
+      return { playerId: id, eligible: v.ok, reason: v.ok ? '' : v.error };
+    });
+  }
+
+  function applyImpact(state, rawEvent) {
+    var v = validateImpact(state, rawEvent);
+    if (!v.ok) return { ok: false, error: v.error, state: state };
+    var teamId = rawEvent.teamId, inId = rawEvent.inId, outId = rawEvent.outId;
+    if (teamId === state.config.battingTeamId) {
+      var order = (state.config.battingOrder || []).slice();
+      order = order.filter(function (id) { return id !== outId; });
+      order.push(inId);
+      state.config.battingOrder = order;
+      if (!state.batting[inId]) state.batting[inId] = newBatterStat(inId, null);
+    } else {
+      var xi = (state.config.bowlingXI || []).slice();
+      xi = xi.filter(function (id) { return id !== outId; });
+      xi.push(inId);
+      state.config.bowlingXI = xi;
+      // Replacing the bowler picked for the next over before he has
+      // bowled a ball in it: the pick is vacated, choose again.
+      if (!state.inningsEnded && outId === state.bowlerId && ballsThisOver(state) === 0) {
+        state.bowlerId = null;
+        state.pendingBowler = true;
+        state.currentOver = { bowlerId: null, legalBalls: 0, bowlerRuns: 0, teamRuns: 0, descriptions: [] };
+      }
+    }
+    state.impactUsed[teamId] = true;
+    state.impactSubs.push({ teamId: teamId, inId: inId, outId: outId, at: rawEvent.at || null });
+    var ev = { type: 'impact', at: rawEvent.at || null, teamId: teamId, inId: inId, outId: outId,
+      betweenInnings: !!rawEvent.betweenInnings,
+      computed: { totalRuns: 0, isLegal: false, wasFreeHit: false, penalty: 0, description: 'Impact' } };
+    state.balls.push(ev);
+    return { ok: true, state: state, computed: ev.computed };
+  }
+
   function applyBall(state, rawBall) {
     var ball = clone(rawBall);
     ball.batRuns = ball.batRuns || 0; ball.extraRuns = ball.extraRuns || 0;
@@ -537,7 +680,9 @@
     var state = createState(config);
     var errors = [];
     (balls || []).forEach(function (b, i) {
-      var r = isSwapEvent(b) ? applySwap(state, b) : (isRevisionEvent(b) ? applyRevision(state, b) : applyBall(state, b));
+      var r = isSwapEvent(b) ? applySwap(state, b)
+        : (isRevisionEvent(b) ? applyRevision(state, b)
+        : (isImpactEvent(b) ? applyImpact(state, b) : applyBall(state, b)));
       if (!r.ok) errors.push({ index: i, error: r.error });
     });
     state.replayErrors = errors;
@@ -550,11 +695,14 @@
       .filter(function (b) { return b.batted; })
       .sort(function (a, b) { return (a.battingPos || 99) - (b.battingPos || 99); })
       .map(function (b) {
+        var sub = (state.impactSubs || []).filter(function (s) { return s.teamId === state.config.battingTeamId; })[0];
         return { playerId: b.playerId, name: names[b.playerId] || b.playerId,
           runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes,
           strikeRate: b.balls ? (b.runs * 100 / b.balls) : 0,
           out: b.out, retiredHurt: b.retiredHurt,
           dismissal: dismissalText(state, b),
+          isImpactIn: !!sub && sub.inId === b.playerId,
+          replacedByImpact: !!sub && sub.outId === b.playerId,
           isStriker: b.playerId === state.strikerId, isNonStriker: b.playerId === state.nonStrikerId };
       });
   }
@@ -580,9 +728,12 @@
     return Object.keys(state.bowling).map(function (id) { return state.bowling[id]; })
       .filter(function (b) { return b.legalBalls > 0 || b.runs > 0 || b.wickets > 0; })
       .map(function (b) {
+        var sub = (state.impactSubs || []).filter(function (s) { return s.teamId === state.config.bowlingTeamId; })[0];
         return { playerId: b.playerId, name: names[b.playerId] || b.playerId,
           overs: oversString(b.legalBalls), legalBalls: b.legalBalls,
           maidens: b.maidens, runs: b.runs, wickets: b.wickets,
+          isImpactIn: !!sub && sub.inId === b.playerId,
+          replacedByImpact: !!sub && sub.outId === b.playerId,
           economy: b.legalBalls ? (b.runs / (b.legalBalls / 6)) : 0 };
       });
   }
@@ -619,6 +770,7 @@
       oversQuota: (oversLimit == null ? null : oversLimit),
       crr: crr, rrr: rrr, runsNeeded: runsNeeded, ballsRemaining: ballsRemaining,
       target: state.target, revisedTarget: state.config.revisedTarget || null,
+      impactSubs: clone(state.impactSubs || []), impactUsed: clone(state.impactUsed || {}),
       inningsEnded: state.inningsEnded, endReason: state.endReason,
       partnership: clone(state.partnership), extras: clone(state.extras),
       fallOfWickets: clone(state.fallOfWickets), lastFiveOversRuns: lastFiveOversRuns(state),
@@ -703,6 +855,12 @@
       revisedTarget: Object.prototype.hasOwnProperty.call(innMeta, 'revisedTargetBase')
         ? innMeta.revisedTargetBase
         : (innMeta.revisedTarget || null),
+      // Impact player (FR-SCO-38): named impact players + teams that
+      // already used theirs in earlier innings, snapshotted on the
+      // meta at innings creation. Legacy metas have neither field.
+      impactPlayers: innMeta.impactPlayers || {},
+      impactUsed: innMeta.impactUsed || {},
+      superOver: !!innMeta.superOver,
       playerNames: playerNames || {}
     };
   }
@@ -791,6 +949,9 @@
   var api = { createState: createState, applyBall: applyBall, replay: replay,
     applySwap: applySwap, validateSwap: validateSwap, isSwapEvent: isSwapEvent,
     applyRevision: applyRevision, validateRevision: validateRevision, isRevisionEvent: isRevisionEvent,
+    applyImpact: applyImpact, validateImpact: validateImpact, isImpactEvent: isImpactEvent,
+    impactReplaceable: impactReplaceable, effectiveTeamIds: effectiveTeamIds,
+    bowledInCurrentOver: bowledInCurrentOver,
     validateBall: validateBall, setIncomingBatter: setIncomingBatter, setBowler: setBowler,
     getAvailableBatters: getAvailableBatters, getEligibleBowlers: getEligibleBowlers,
     battingCard: battingCard, bowlingCard: bowlingCard, summary: summary,

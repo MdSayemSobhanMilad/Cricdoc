@@ -104,7 +104,7 @@
   function facedBatters(state) {
     var seen = {}, out = [];
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap' || b.type === 'revision' || !b.strikerId) return;
+      if (!b || b.type === 'swap' || b.type === 'revision' || b.type === 'impact' || !b.strikerId) return;
       if (b.extraType === 'wide') return;
       if (!seen[b.strikerId]) { seen[b.strikerId] = true; out.push(b.strikerId); }
     });

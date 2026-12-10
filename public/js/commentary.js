@@ -141,6 +141,16 @@
 
     ((state && state.balls) || []).forEach(function (b) {
       if (!b || b.type === 'swap') return;
+      if (b.type === 'impact') {
+        var subTeam = (opts && opts.teamNames && opts.teamNames[b.teamId]) ||
+          (state.config && b.teamId === state.config.battingTeamId ? teamName : null);
+        entries.push({ type: 'impact', overNumber: Math.floor(legalBefore / 6) + 1,
+          text: 'Impact player: ' + nameOf(playerNames, b.inId) + ' replaces ' +
+            nameOf(playerNames, b.outId) + (subTeam ? ' for ' + subTeam : '') +
+            '. ' + nameOf(playerNames, b.outId) + ' takes no further part in the match.',
+          scoreAfter: { runs: teamRuns, wickets: wickets, overs: oversString(legalBefore) } });
+        return;
+      }
       if (b.type === 'revision') {
         target = b.target; oversLimit = b.oversLimit;
         var snap = b.revisedTarget || {};
@@ -349,6 +359,7 @@
   function entryClass(e) {
     var cls = '';
     if (e.type === 'revision') cls = 'commentary-revision';
+    else if (e.type === 'impact') cls = 'commentary-impact';
     else if (e.type === 'overEnd') cls = 'commentary-over-end';
     else if (e.type === 'inningsEnd') cls = 'commentary-innings-end';
     else if (e.isWicket) cls = 'commentary-wicket';
@@ -358,14 +369,14 @@
     return cls;
   }
   function entryRowHTML(e) {
-    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'revision' ? 'Rain' : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End'));
+    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'revision' ? 'Rain' : (e.type === 'impact' ? 'Impact' : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End')));
     var score = e.scoreAfter ? e.scoreAfter.runs + '/' + e.scoreAfter.wickets : '';
     // The row already carries the ball label as a chip, so drop the
     // "0.1 — " prefix from the visible text (entry.text keeps it
     // for the latest-line strip and plain-text use).
     var display = e.type === 'ball' ? e.text.replace(/^[^—]+— /, '') : e.text;
     return '<li class="commentary-line ' + entryClass(e) + '">' +
-      '<span class="commentary-ball">' + (e.type === 'revision' ? ic('rain', { size: 12 }) + ' ' : '') + esc(label) + '</span>' +
+      '<span class="commentary-ball">' + (e.type === 'revision' ? ic('rain', { size: 12 }) + ' ' : (e.type === 'impact' ? ic('swap', { size: 12 }) + ' ' : '')) + esc(label) + '</span>' +
       '<span class="commentary-text">' + esc(display) + '</span>' +
       (score ? '<span class="commentary-score">' + esc(score) + '</span>' : '') + '</li>';
   }

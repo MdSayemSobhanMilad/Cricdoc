@@ -161,7 +161,7 @@
     }
 
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap' || b.type === 'revision') return; // same pair / rain revision: never breaks a stand
+      if (!b || b.type === 'swap' || b.type === 'revision' || b.type === 'impact') return; // same pair / rain revision: never breaks a stand
       if (!current) current = openStand(b);
       batterRec(current, b.strikerId);
       batterRec(current, b.nonStrikerId);

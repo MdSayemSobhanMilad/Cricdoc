@@ -153,7 +153,7 @@
     }
 
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap' || b.type === 'revision') return;
+      if (!b || b.type === 'swap' || b.type === 'revision' || b.type === 'impact') return;
       ballIndex++;
       var total = totalRunsOf(b, settings);
       var batRuns = batterRunsOf(b);
