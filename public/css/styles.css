@@ -365,6 +365,33 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .extra-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 .extra-btn { padding: .7rem .3rem; font-weight: 700; border-radius: var(--extra-btn-radius); border: 1.5px solid var(--line); background: var(--surface-alt); color: var(--ink); cursor: pointer; }
 @media (min-width: 720px) { .score-pad { grid-template-columns: repeat(6, 1fr); } .extra-pad { grid-template-columns: repeat(5, 1fr); } }
+.score-btn, .extra-btn, .zone-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.wicket-btn { width: 100%; margin-top: .6rem; }
+.pad-toggle-on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+
+/* Big-button scorer pad (FR-SCO-33…35) — phone-first scoring.
+   Same buttons, same order, same colours; only size, spacing and
+   stickiness change, so every contrast pairing is unchanged. */
+.pad-big .ball-card { position: sticky; bottom: 0; z-index: 5; box-shadow: var(--shadow); }
+.pad-big .score-pad-big { grid-template-columns: repeat(3, 1fr); gap: .7rem; }
+.pad-big .score-pad-big .score-btn { min-height: 5.75rem; font-size: 2.3rem; padding: 1.2rem .4rem; border-width: 3px; }
+.pad-big .extra-pad-big { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
+.pad-big .extra-pad-big .extra-btn { min-height: 4.5rem; font-size: 1.15rem; padding: 1rem .3rem; border-width: 2px; }
+.pad-big .wicket-btn-big { min-height: 6rem; font-size: 2rem; letter-spacing: .04em; }
+.pad-big .pick-row .pick-btn-big { min-height: 4rem; font-size: 1.05rem; padding: .9rem 1.1rem; flex: 1 1 10rem; }
+.pad-big .score-head { font-size: 1.9rem; }
+.pad-big .score-sub { font-size: 1.05rem; }
+.pad-big .ball-chip { min-width: 2.6rem; padding: .45rem .55rem; font-size: 1rem; }
+.pad-big #btn-swap, .pad-big #btn-undo, .pad-big #btn-redo,
+.pad-big #btn-end-innings, .pad-big #btn-nr, .pad-big #btn-finish { min-height: 3.5rem; font-size: 1rem; padding: .8rem 1.1rem; }
+body.pad-big-active .zone-btn { min-height: 4.5rem; font-size: 1.1rem; }
+body.pad-big-active .modal .btn { min-height: 3.5rem; font-size: 1rem; padding: .8rem 1.2rem; }
+body.pad-big-active .modal select, body.pad-big-active .modal input { min-height: 3.25rem; font-size: 1.05rem; }
+@media (min-width: 720px) {
+  .pad-big .score-pad-big { grid-template-columns: repeat(3, 1fr); max-width: 36rem; }
+  .pad-big .extra-pad-big { grid-template-columns: repeat(3, 1fr); max-width: 36rem; }
+  .pad-big .wicket-btn-big { max-width: 36rem; }
+}
 
 /* Shot-direction picker (FR-SCO-21) — 8 zone buttons in the modal */
 .zone-pad { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; margin-top: .8rem; }
@@ -539,4 +566,5 @@ th, td { padding: .45rem .5rem; }
   table { font-size: .82rem; }
   .commentary-scroll { max-height: none; overflow: visible; }
   .commentary-line { break-inside: avoid; }
+  .pad-big .ball-card { position: static; box-shadow: none; }
 }

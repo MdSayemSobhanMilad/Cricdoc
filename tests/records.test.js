@@ -307,7 +307,7 @@ test('styles use hub tokens for record cards and top rows', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.21.0');
+  eq(pkg.version, '9.22.0');
   has(pkg.scripts.test, 'tests/records.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.21.0:**");
@@ -315,7 +315,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-STA-20');
   has(srs, 'FR-STA-22');
-  has(srs, '| Document version | 2.20.0 |');
+  has(srs, '| Document version | 2.21.0 |');
   has(srs, 'v9.21.0');
 });
 

@@ -21,7 +21,7 @@
   var Backend = window.Backend;
   var Storage = Backend.storage, Auth = Backend.auth, Permissions = window.Permissions,
       Settings = window.Settings, Scoring = window.Scoring, Points = window.Points,
-      Hub = window.Hub, TeamColors = window.TeamColors,
+      Hub = window.Hub, TeamColors = window.TeamColors, ScorerPad = window.ScorerPad,
       Stats = window.Stats, Career = window.Career, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
   var can = Permissions.can;
   var renderToken = 0;          // guards async score loads against stale renders
@@ -557,6 +557,7 @@
   }
 
   function render() {
+    document.body.classList.remove('pad-big-active'); // scoring view re-adds it in big-pad mode
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     renderToken++;
     renderNav();
@@ -3363,6 +3364,14 @@
     return undo + redo;
   }
 
+  // Big-button pad preference (FR-SCO-33): per-device, guarded —
+  // storage that throws (private mode) just means no persistence.
+  function padStorage() { try { return window.localStorage; } catch (e) { return null; } }
+  function padHaptic(kind) {
+    var ms = ScorerPad.hapticMs(scoringSession ? scoringSession.padMode : 'standard', kind);
+    if (ms && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* no haptics */ } }
+  }
+
   function loadScoringState(t, m) {
     var score = Storage.loadScore(m.id);
     if (!score || !score.innings.length) return { score: score, state: null };
@@ -3399,15 +3408,19 @@
     }
     if (!scoringSession || scoringSession.matchId !== m.id) {
       var s0 = Storage.loadScore(m.id);
-      scoringSession = { matchId: m.id, loadedUpdatedAt: s0 ? s0.updatedAt : null, pickedBatterId: null, pickedBowlerId: null, inn2Order: null, shotPrompt: true };
+      scoringSession = { matchId: m.id, loadedUpdatedAt: s0 ? s0.updatedAt : null, pickedBatterId: null, pickedBowlerId: null, inn2Order: null, shotPrompt: true, padMode: ScorerPad.loadMode(padStorage()) };
     }
+    var padMode = ScorerPad.normalizeMode(scoringSession.padMode);
+    scoringSession.padMode = padMode;
+    if (ScorerPad.isBig(padMode)) document.body.classList.add('pad-big-active');
     var loaded = loadScoringState(t, m);
     var score = loaded.score, state = loaded.state, innMeta = loaded.innMeta;
     var settings = effSettings(t, m);
     var s = Scoring.summary(state);
     var batTeamName = teamName(t, innMeta.battingTeamId);
 
-    var html = '<p class="small"><a href="#/match/' + m.id + '">← Public scorecard</a> · ' + esc(t.name) + '</p>' +
+    var html = '<div class="' + ScorerPad.viewClass(padMode) + '">' +
+      '<p class="small"><a href="#/match/' + m.id + '">← Public scorecard</a> · ' + esc(t.name) + '</p>' +
       '<div class="row spread"><h1>Scoring · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● LIVE</span></div>' +
       (can('score.reset', { match: m, tournament: t }) ? '<div class="row no-print" style="margin-bottom:.6rem"><button class="btn btn-sm" id="btn-reset-score-scoring">Reset score (start over)</button></div>' : '') +
       '<div class="card innings-card" style="border-top:4px solid ' + teamColor(t, innMeta.battingTeamId) + '">' + teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeamName) + ' ' + s.runs + '/' + s.wickets + '</span> <span class="score-sub">(' + s.overs + ' ov)</span>' +
@@ -3480,40 +3493,33 @@
       }
     } else if (state.pendingBatterEnd) {
       var avail = Scoring.getAvailableBatters(state);
-      html += '<div class="card"><h2>New batter</h2><p class="muted">Wicket/retirement — choose who comes in at the ' + esc(state.pendingBatterEnd) + ' end:</p><div class="row">' +
+      html += '<div class="card"><h2>New batter</h2><p class="muted">Wicket/retirement — choose who comes in at the ' + esc(state.pendingBatterEnd) + ' end:</p>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) + '</div><div class="row pick-row">' +
         (avail.length ? avail.map(function (pid) {
           var b = state.batting[pid];
-          return '<button class="btn" type="button" data-pick-batter="' + pid + '">' + esc(playerName(t, pid)) + (b && b.retiredHurt ? ' (retired hurt — returning)' : '') + '</button>';
+          return '<button class="' + ScorerPad.pickButtonClass(padMode) + '" type="button" data-pick-batter="' + pid + '">' + esc(playerName(t, pid)) + (b && b.retiredHurt ? ' (retired hurt — returning)' : '') + '</button>';
         }).join('') : '<span class="muted">No batters available.</span>') + '</div>' +
         '<div class="row" style="margin-top:.7rem">' + undoRedoHTML(score, m.id) + '</div></div>';
     } else if (state.pendingBowler) {
       var elig = Scoring.getEligibleBowlers(state, innMeta.bowlingXI);
-      html += '<div class="card"><h2>Next bowler</h2><p class="muted">Over complete. Any player in the XI can bowl — including the wicket-keeper. Only bowlers who bowled the previous over or hit the max-overs limit are disabled.</p><div class="row">' +
+      html += '<div class="card"><h2>Next bowler</h2><p class="muted">Over complete. Any player in the XI can bowl — including the wicket-keeper. Only bowlers who bowled the previous over or hit the max-overs limit are disabled.</p>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) + '</div><div class="row pick-row">' +
         elig.map(function (e) {
           var role = playerRole(t, e.playerId);
-          return '<button class="btn" type="button" data-pick-bowler="' + e.playerId + '"' + (e.eligible ? '' : ' disabled title="' + esc(e.reason) + '"') + '>' +
+          return '<button class="' + ScorerPad.pickButtonClass(padMode) + '" type="button" data-pick-bowler="' + e.playerId + '"' + (e.eligible ? '' : ' disabled title="' + esc(e.reason) + '"') + '>' +
             esc(playerName(t, e.playerId)) + (role ? ' <span class="small muted">(' + esc(role) + ')</span>' : '') +
             (e.eligible ? '' : ' <span class="small">(' + esc(e.reason) + ')</span>') + '</button>';
         }).join('') + '</div>' +
         '<div class="row" style="margin-top:.7rem">' + undoRedoHTML(score, m.id) + '</div></div>';
     } else {
-      var ex = settings.extrasEnabled || {};
-      html += '<div class="card"><h2 style="margin-top:0">Ball</h2>' +
-        '<div class="row" style="margin-bottom:.6rem"><button class="btn btn-sm" type="button" id="btn-shotdir-toggle" aria-pressed="' +
+      html += '<div class="card ball-card"><h2 style="margin-top:0">Ball</h2>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) +
+        '<button class="btn btn-sm" type="button" id="btn-shotdir-toggle" aria-pressed="' +
         (scoringSession.shotPrompt ? 'true' : 'false') + '">Shot direction: ' + (scoringSession.shotPrompt ? 'On' : 'Off') + '</button>' +
-        '<span class="small muted">After a scoring shot, tap where it went (optional — Skip is always there).</span></div>' +
-        '<div class="score-pad">' +
-        [0, 1, 2, 3].map(function (r) { return '<button class="score-btn" type="button" data-runs="' + r + '">' + r + '</button>'; }).join('') +
-        '<button class="score-btn boundary" type="button" data-runs="' + settings.boundaryFourRuns + '">' + settings.boundaryFourRuns + '</button>' +
-        '<button class="score-btn boundary" type="button" data-runs="' + settings.boundarySixRuns + '">' + settings.boundarySixRuns + '</button>' +
-        '</div><div class="extra-pad">' +
-        '<button class="extra-btn" type="button" data-extra="wide">Wide</button>' +
-        '<button class="extra-btn" type="button" data-extra="noball">No-ball</button>' +
-        (ex.byes ? '<button class="extra-btn" type="button" data-extra="bye">Bye</button>' : '') +
-        (ex.legByes ? '<button class="extra-btn" type="button" data-extra="legbye">Leg-bye</button>' : '') +
-        (ex.overthrows ? '<button class="extra-btn" type="button" data-extra="overthrow">Overthrow</button>' : '') +
-        '</div>' +
-        '<button class="score-btn wicket-btn" type="button" id="btn-wicket" style="width:100%;margin-top:.6rem">WICKET</button>' +
+        '<span class="small muted">' + (ScorerPad.isBig(padMode)
+          ? 'Big buttons on — the pad stays in thumb reach and each tap ticks. After a scoring shot, tap where it went (optional).'
+          : 'After a scoring shot, tap where it went (optional — Skip is always there). Big buttons make one-handed phone scoring easier.') + '</span></div>' +
+        ScorerPad.padHTML(settings, padMode) +
         '<div class="row" style="margin-top:.8rem">' + undoRedoHTML(score, m.id) +
         '<button class="btn" type="button" id="btn-end-innings">End innings</button>' +
         '<button class="btn btn-danger" type="button" id="btn-nr">No result</button></div></div>';
@@ -3527,6 +3533,7 @@
         inningsScorecardHTML(t, m, score.innings[pi], replayInnings(t, m, score.innings[pi]));
     }
     html += matchChartsSectionHTML(t, m, score);
+    html += '</div>'; // .scoring-view
     app.innerHTML = html;
     wireShareCard(app, scoringShareInfo);
 
@@ -3623,6 +3630,15 @@
       toast('Shot-direction prompt ' + (scoringSession.shotPrompt ? 'on — you will be asked after scoring shots.' : 'off — balls record immediately.'));
     };
 
+    var bpt = $('#btn-pad-toggle');
+    if (bpt) bpt.onclick = function () {
+      scoringSession.padMode = ScorerPad.saveMode(padStorage(), ScorerPad.nextMode(scoringSession.padMode));
+      toast(ScorerPad.isBig(scoringSession.padMode)
+        ? 'Big-button pad on — extra-large buttons, saved on this device.'
+        : 'Standard pad — saved on this device.');
+      render();
+    };
+
     var bsw = $('#btn-swap');
     if (bsw) bsw.onclick = async function () {
       if (!can('match.score', { match: Storage.getMatch(m.id), tournament: t })) return toast('Not allowed.', 'error');
@@ -3658,18 +3674,18 @@
       render();
     };
     $all('[data-runs]', app).forEach(function (btn) {
-      btn.onclick = function () { var b = baseBall(); b.batRuns = Number(btn.getAttribute('data-runs')); withShotDirection(b); };
+      btn.onclick = function () { padHaptic('runs'); var b = baseBall(); b.batRuns = Number(btn.getAttribute('data-runs')); withShotDirection(b); };
     });
     $all('[data-extra]', app).forEach(function (btn) {
-      btn.onclick = function () { extraModal(btn.getAttribute('data-extra'), t, m, baseBall, withShotDirection); };
+      btn.onclick = function () { padHaptic('extra'); extraModal(btn.getAttribute('data-extra'), t, m, baseBall, withShotDirection); };
     });
     var bw = $('#btn-wicket');
-    if (bw) bw.onclick = function () { wicketModal(t, m, baseBall, applyAndSave); };
+    if (bw) bw.onclick = function () { padHaptic('wicket'); wicketModal(t, m, baseBall, applyAndSave); };
     $all('[data-pick-batter]', app).forEach(function (btn) {
-      btn.onclick = function () { scoringSession.pickedBatterId = btn.getAttribute('data-pick-batter'); render(); };
+      btn.onclick = function () { padHaptic('pick'); scoringSession.pickedBatterId = btn.getAttribute('data-pick-batter'); render(); };
     });
     $all('[data-pick-bowler]', app).forEach(function (btn) {
-      btn.onclick = function () { scoringSession.pickedBowlerId = btn.getAttribute('data-pick-bowler'); render(); };
+      btn.onclick = function () { padHaptic('pick'); scoringSession.pickedBowlerId = btn.getAttribute('data-pick-bowler'); render(); };
     });
     var bu = $('#btn-undo');
     if (bu) bu.onclick = async function () {
