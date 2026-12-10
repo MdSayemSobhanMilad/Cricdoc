@@ -420,6 +420,24 @@ th, td { padding: .45rem .5rem; }
 .milestone-counts { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .7rem; }
 .milestone-row { background: var(--accent-soft-bg); }
 .milestone-row .badge { background: var(--brand); color: var(--on-brand); }
+/* shareable live score (FR-SHA-01…03): QR + link card and scorer strip */
+.share-grid { display: grid; gap: 1rem; grid-template-columns: 190px minmax(0, 1fr); align-items: start; }
+.share-qr { text-align: center; }
+.qr-svg { width: 180px; height: 180px; display: block; margin: 0 auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.share-qr-cap { margin: .45rem 0 0; font-weight: 600; }
+.share-label { display: block; font-size: .8rem; font-weight: 700; letter-spacing: var(--label-spacing); text-transform: uppercase; color: var(--muted); margin: .7rem 0 .3rem; }
+.share-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.share-url { flex: 1 1 220px; min-width: 0; }
+.share-text { width: 100%; resize: vertical; }
+.share-actions { margin-top: .6rem; }
+.share-strip { display: flex; gap: 1rem; align-items: center; }
+.share-strip .qr-svg { width: 84px; height: 84px; }
+.share-strip-main { min-width: 0; }
+.share-strip-main p { margin: .25rem 0 .55rem; }
+@media (max-width: 560px) {
+  .share-grid { grid-template-columns: minmax(0, 1fr); }
+  .share-strip { align-items: flex-start; }
+}
 @media (max-width: 420px) {
   .container { padding: .7rem; }
   .hub-hero { padding: .95rem; }

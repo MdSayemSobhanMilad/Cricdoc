@@ -2457,6 +2457,78 @@
     return Charts.matchChartsHTML(innings, { target: target == null ? null : target });
   }
 
+  /* ---------- Shareable live score (link + QR) ---------- */
+  function matchShareInfo(t, m, score) {
+    if (typeof Share === 'undefined') return null;
+    var url = Share.matchUrl(window.location.href, m.id);
+    var innings = [], chaseText = '';
+    if (score && score.innings && score.innings.length) {
+      score.innings.filter(function (inn) { return !Scoring.isSuperOverInnings(inn); })
+        .forEach(function (inn) {
+          var s = Scoring.summary(replayInnings(t, m, inn));
+          innings.push({ team: teamName(t, inn.battingTeamId), runs: s.runs, wickets: s.wickets, overs: s.overs });
+          if (m.status === 'live' && s.target != null && !s.inningsEnded) {
+            chaseText = teamName(t, inn.battingTeamId) + ' need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls';
+          }
+        });
+    }
+    var info = {
+      url: url,
+      title: matchTitle(t, m),
+      status: m.status,
+      resultText: m.result ? m.result.text : '',
+      innings: innings,
+      chaseText: chaseText,
+      isServer: Backend.isServer()
+    };
+    info.scoreText = Share.scoreText(info);
+    return info;
+  }
+
+  function wireShareCard(root, info) {
+    if (!info || typeof Share === 'undefined') return;
+    function copyText(text, doneMsg) {
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var okCopy = false;
+        try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+        document.body.removeChild(ta);
+        toast(okCopy ? doneMsg : 'Copy failed — select the text and copy it manually.', okCopy ? undefined : 'error');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast(doneMsg); }, fallback);
+      } else fallback();
+    }
+    var linkBtn = $('[data-share-copy-link]', root);
+    if (linkBtn) linkBtn.onclick = function () { copyText(info.url, 'Share link copied — send it to your spectators.'); };
+    var textBtn = $('[data-share-copy-text]', root);
+    if (textBtn) textBtn.onclick = function () { copyText(info.scoreText, 'Score text copied — paste it anywhere.'); };
+    var nativeBtn = $('[data-share-native]', root);
+    if (nativeBtn) {
+      if (navigator.share) {
+        nativeBtn.onclick = function () {
+          navigator.share({ title: info.title, text: info.scoreText, url: info.url }).catch(function () { /* user cancelled */ });
+        };
+      } else nativeBtn.style.display = 'none';
+    }
+    var dlBtn = $('[data-share-download-qr]', root);
+    if (dlBtn) dlBtn.onclick = function () {
+      var svg = Share.qrSvg(info.url, { standalone: true, px: 1024, label: 'QR code: ' + info.title + ' on CricMan' });
+      if (!svg) return toast('QR code could not be generated for this link.', 'error');
+      var blob = new Blob([svg], { type: 'image/svg+xml' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cricman-match-qr.svg';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+      toast('QR code downloaded — print it for the ground.');
+    };
+    var urlInput = $('#share-url', root);
+    if (urlInput) urlInput.onclick = function () { urlInput.select(); };
+  }
+
   function viewMatch(app, id) {
     var m = Storage.getMatch(id);
     if (!m) { app.innerHTML = '<div class="empty"><h2>Match not found</h2></div>'; return; }
@@ -2480,8 +2552,11 @@
       (can('match.edit', { match: m, tournament: t }) ? '<a class="btn" href="#/match/' + m.id + '/edit">Edit match</a>' : '') +
       (can('score.reset', { match: m, tournament: t }) && score ? '<button class="btn" id="btn-reset-score">Reset score</button>' : '') +
       (can('match.delete', { match: m, tournament: t }) ? '<button class="btn btn-danger" id="btn-delete-match">Delete match</button>' : '') +
+      '<button class="btn" type="button" id="btn-share-jump">📲 Share</button>' +
       '<button class="btn btn-primary" type="button" id="btn-pdf">⬇ Download PDF scorecard</button>' +
       '<button class="btn" type="button" id="btn-print">🖨 Print</button></div>';
+    var shareInfo = matchShareInfo(t, m, score);
+    if (shareInfo) html += Share.shareCardHTML(shareInfo);
     if (m.result) html += '<div class="result-banner">🏆 ' + esc(m.result.text) + '</div>';
     html += momCardHTML(t, m);
     if (m.status === 'completed' && can('match.score', { match: m, tournament: t })) {
@@ -2526,6 +2601,12 @@
     }
     html += scorersPanelHTML(t, m);
     app.innerHTML = html;
+    wireShareCard(app, shareInfo);
+    var bsj = $('#btn-share-jump');
+    if (bsj) bsj.onclick = function () {
+      var card = $('#share-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     $('#btn-pdf').onclick = function () { downloadScorecardPdf(t, m); };
     $('#btn-print').onclick = function () { window.print(); };
     var brs = $('#btn-reset-score');
@@ -2710,6 +2791,8 @@
         '<button class="btn btn-danger" type="button" id="btn-nr">No result</button></div></div>';
     }
 
+    var scoringShareInfo = matchShareInfo(t, m, score);
+    if (scoringShareInfo) html += Share.shareStripHTML(scoringShareInfo);
     html += '<h2>Scorecard</h2>' + inningsScorecardHTML(t, m, innMeta, state, { hideLatest: true });
     for (var pi = score.currentInnings - 1; pi >= 0; pi--) {
       html += '<h2>' + esc(inningsTitle(t, score.innings[pi], pi)) + '</h2>' +
@@ -2717,6 +2800,7 @@
     }
     html += matchChartsSectionHTML(t, m, score);
     app.innerHTML = html;
+    wireShareCard(app, scoringShareInfo);
 
     function refreshAfterSave() {
       var sc = Storage.loadScore(m.id);
