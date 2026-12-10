@@ -26,7 +26,7 @@
  * partnership, team hundred) fire only when the running totals
  * actually cross the mark on that ball.
  *
- * Colours come from CSS classes backed by the Professional theme
+ * Colours come from CSS classes backed by the hub design
  * tokens; this file contains no hard-coded colours.
  */
 (function (global) {

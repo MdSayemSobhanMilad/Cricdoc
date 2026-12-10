@@ -15,7 +15,7 @@
  * groups shots and batter runs by zone per batter, and each zone
  * carries the ground angle from Scoring.SHOT_ZONES.
  *
- * Colours come from CSS classes backed by the Professional theme
+ * Colours come from CSS classes backed by the hub design
  * tokens; this file contains no hard-coded colours.
  */
 (function (global) {

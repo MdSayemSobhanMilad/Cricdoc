@@ -20,7 +20,7 @@
  * No new stored data: wheels derive from ball.shotDirection, so
  * matches scored before v9.8.0 simply show the empty state and
  * wheels appear as soon as directions are recorded. All colours
- * come from CSS classes backed by the Professional theme tokens;
+ * come from CSS classes backed by the hub design tokens;
  * this file contains no hard-coded colours.
  */
 (function (global) {

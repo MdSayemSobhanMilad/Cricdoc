@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.12.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.11.0). Requires Node.js ≥22.
+**Version:** v9.13.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.12.0). Requires Node.js ≥22.
+
+**What's new in v9.13.0:** A full UI redesign in the style of a World Cup tournament hub. The header is now dark navy with a magenta underline on the active page; the home page and every tournament open with a navy-to-maroon gradient hero carrying a **Tournament Progress** stepper (Fixtures → Group stage → Knockouts → Completed, filled from your real match states) and a **Next match** countdown card. Matches are dashboard cards with team initial avatars, live scores, venue/date lines and countdown pills ("Match day — today", "in 6 days"); the standings table gains a **Form** column of W/L/T/NR badges from each team's last five results; and tournaments with knockout fixtures get a visual **Tournament Brackets** section (semi-finals feeding the final, winners highlighted). Scorecards, the scoring pad, stats, players and admin screens all wear the same navy/magenta design with rounded cards on a light bluish-gray page, and the logo was recolored to match. Nothing about your data, scoring or permissions changed — every feature works exactly as before, and existing tournaments pick up the new look (including form badges and brackets) immediately.
 
 **What's new in v9.12.0:** Tournament MVP points — the race for Player of the Tournament. Each tournament's **Stats** tab now has an **MVP leaderboard** that adds up every player's performances across all completed matches: in each match a player earns their Man-of-the-Match impact points (runs, fours/sixes, fifty/hundred and strike-rate bonuses, not-out; 25 per wicket plus haul, maiden and economy bonuses; 10 per catch, stumping or run-out; +10 for the winning team) plus **25 bonus points** for being named Man of the Match. A leader card names the current Player of the Tournament with their runs, wickets and MoM awards, the table breaks every player's points into batting / bowling / fielding / win bonus / MoM, and the top five each get an expandable **match by match** points list linking to the scorecards. Ties break by more MoM awards, then more wickets, then more runs. It is computed from the matches you already scored — no data change — and super-over balls never count, exactly like the other stats.
 
@@ -24,7 +26,7 @@
 
 ![CricMan logo](public/logo.svg)
 
-CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green); v9.6.0 adds a fourth, Professional; v9.7.0 makes Professional the only theme (see Appearance below). Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
+CricMan is the new name of this app (the repository is still called Cricdoc). v9.1.0 added the CricMan logo and branding; v9.1.1 restores the classic light UI layout with the CricMan palette — navy `#0B132B`, slate `#3A506B`, cream `#F0EFE0` — and recolors the logo to match. v9.2.0 adds three switchable themes (Navy, Dark, Green); v9.6.0 adds a fourth, Professional; v9.7.0 makes Professional the only theme, and v9.13.0 redesigns the UI in a World Cup hub style (see Appearance below). Note: browser storage keys keep their original `cricket_*` names internally so existing data and sessions carry over untouched.
 
 Cricket tournament management and live ball-by-ball scoring. The project is a
 **Next.js** (App Router) application: Next.js serves the API and the site,
@@ -140,20 +142,23 @@ visitors; a **Login** button is in the header.
 
 ## Appearance
 
-CricMan has one look: the **Professional** theme — a restrained
-corporate style with ink `#0F172A` and slate text on white and
-light-gray surfaces, hairline borders, one royal-blue `#1D4ED8`
-accent, squarer corners, flat cards, small uppercase section
-labels, zebra-striped scorecard tables, and tabular numerals so
-scores and figures align like a pro stats site. The navbar is a
-professional blue (`#1E40AF`) with white text, and the Manhattan
-and worm charts use matching blue/teal series colors. There is no
-theme picker and nothing to configure: the same look applies to
-every view, for public visitors and logged-in users alike, in
-local and server modes, and printed scorecards and PDF downloads
-use the same light styling. (Earlier versions offered Navy, Dark
-and Green themes; they were removed in v9.7.0. A theme choice
-stored by an older version is ignored.)
+CricMan has one look: a **World Cup hub** design — a dark navy
+header (`#0A1A33`) with a magenta underline on the active page, a
+navy-to-maroon gradient hero with a tournament progress stepper and
+next-match countdown, and white dashboard cards (12 px radius, soft
+shadows) on a light bluish-gray page. The accent is
+magenta-crimson (`#C2185B`) for primary actions, live states and
+"View all" links; matches render as cards with team initial
+avatars and countdowns, standings carry W/L/T/NR form badges, and
+knockout fixtures draw as a visual bracket. Tabular numerals keep
+scores aligned, and the Manhattan/worm charts use navy and magenta
+series. There is no theme picker and nothing to configure: the
+same look applies to every view, for public visitors and
+logged-in users alike, in local and server modes, and printed
+scorecards and PDF downloads use clean light styling. (Earlier
+versions offered Navy/Dark/Green themes, then a single Professional
+theme; the hub design replaced it in v9.13.0. A theme choice stored
+by an older version is ignored.)
 
 ## What each role can do
 
@@ -457,8 +462,9 @@ lib/auth.js                 bcrypt passwords (legacy FNV upgrade), JWT sessions 
 lib/handlers.js             All endpoint logic; re-checks permissions via public/js/permissions.js
 lib/http.js                 Thin HTTP adapter (auth, body, not-setup guard)
 public/index.html           Hash-routed SPA shell (loads CSS/JS relatively)
-public/css/styles.css       Mobile-first styles + print scorecard styles; single Professional theme via CSS custom properties (blue navbar #1E40AF)
-public/logo.svg             CricMan logo (Professional mark, used everywhere)
+public/css/styles.css       Mobile-first styles + print scorecard styles; World Cup hub design via CSS custom properties (navy header, gradient hero, magenta accent)
+public/js/hub.js           Hub design helpers: team initials, form badges, countdowns, progress stages, bracket grouping (pure, Node-testable)
+public/logo.svg             CricMan logo (hub navy/magenta mark, used everywhere)
 public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)
 public/js/points.js         Points table + NRR (pure, Node-testable)
 public/js/settings.js       Settings inheritance Global → Tournament → Match
@@ -502,11 +508,11 @@ Routes: `#/` home · `#/tournaments` · `#/players` career directory · `#/playe
 npm test
 ```
 
-runs all sixteen suites (357 tests): scoring (20), storage (36), stats (7), career (12 — cross-tournament identity merging, aggregates vs the Stats tab, breakdowns, match lines, leaders, search/sort),
+runs all seventeen suites (368 tests): scoring (20), storage (36), stats (7), career (12 — cross-tournament identity merging, aggregates vs the Stats tab, breakdowns, match lines, leaders, search/sort), mvp (7 — impact aggregation, MoM bonus, ranking tie-breaks), commentary (20 — generated lines, milestones, over summaries), wagonwheel (14 — shot-map geometry and empty states),
 superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
 charts (12 — Manhattan/worm derivation and SVG),
 shotdirection (15 — 8-zone model, qualifying balls, normalization, summaries, undo/redo), scroll (5), pdf (7),
-theme (12 — single Professional theme: no picker, blue navbar, logo, contrast), the server API (147, including route-dispatch
+design (16 — hub design: no picker, navy/magenta tokens, form/countdown/progress/bracket computations, responsive safeguards, contrast), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests
 (15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON
