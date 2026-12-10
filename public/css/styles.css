@@ -529,6 +529,9 @@ th, td { padding: .45rem .5rem; }
 .share-strip .qr-svg { width: 84px; height: 84px; }
 .share-strip-main { min-width: 0; }
 .share-strip-main p { margin: .25rem 0 .55rem; }
+/* shareable standings/stats images (FR-SHA-04…06) */
+.share-image-preview { max-width: 720px; margin: .8rem auto; }
+.share-image-preview svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 @media (max-width: 560px) {
   .share-grid { grid-template-columns: minmax(0, 1fr); }
   .share-strip { align-items: flex-start; }

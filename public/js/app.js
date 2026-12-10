@@ -1746,7 +1746,13 @@
     app.innerHTML = html;
     var body = $('#tab-body');
     if (tab === 'fixtures') return tabFixtures(body, t, matches);
-    if (tab === 'points') { body.innerHTML = '<div class="card"><h2>' + T('common.pointsTable') + '</h2>' + pointsTableHTML(t) + '</div>'; return; }
+    if (tab === 'points') {
+      var sInfo = standingsShareInfo(t);
+      body.innerHTML = '<div class="card"><h2>' + T('common.pointsTable') + '</h2>' + pointsTableHTML(t) + '</div>' +
+        (sInfo ? ShareImage.shareImageCardHTML(sInfo) : '');
+      if (sInfo) wireShareImageCard(body, sInfo);
+      return;
+    }
     if (tab === 'stats') return tabStats(body, t);
     if (tab === 'teams') return tabTeams(body, t);
     if (tab === 'settings') return tabTournamentSettings(body, t);
@@ -1862,6 +1868,8 @@
           : '<p class="muted">No wickets taken yet.</p>') + '</div></div>';
 
     var mvp = Mvp.computeTournamentMvp(t, matches, scores, { globalSettings: Storage.loadSettings() });
+    var statsImgInfo = statsShareInfo(t, stats, mvp);
+    if (statsImgInfo) html += ShareImage.shareImageCardHTML(statsImgInfo);
     html += '<div class="card"><h3>' + ic('star') + 'MVP leaderboard — Player of the Tournament</h3>';
     if (!mvp.rows.length) html += '<div class="empty">MVP points appear after the first completed match.</div>';
     else {
@@ -2007,6 +2015,7 @@
     }
     html += '</div>';
     body.innerHTML = html;
+    if (typeof statsImgInfo !== 'undefined' && statsImgInfo) wireShareImageCard(body, statsImgInfo);
   }
 
   function tabFixtures(body, t, matches) {
@@ -3534,6 +3543,112 @@
     };
     var urlInput = $('#share-url', root);
     if (urlInput) urlInput.onclick = function () { urlInput.select(); };
+  }
+
+  /* ---------- Shareable standings/stats images (FR-SHA-04…06) ---------- */
+  function standingsShareInfo(t) {
+    if (typeof ShareImage === 'undefined' || typeof Share === 'undefined') return null;
+    var url = Share.tournamentUrl(window.location.href, t.id) + '?tab=points';
+    var model = ShareImage.standingsModel(t, matchesOf(t.id), effSettings(t, null), { url: url });
+    return {
+      kind: 'standings', title: t.name + ' — Points table', url: url,
+      svg: ShareImage.standingsSvg(model), caption: ShareImage.standingsCaption(model),
+      filenameBase: ShareImage.slugify(t.name) + '-points-table'
+    };
+  }
+  function statsShareInfo(t, stats, mvp) {
+    if (typeof ShareImage === 'undefined' || typeof Share === 'undefined') return null;
+    var url = Share.tournamentUrl(window.location.href, t.id) + '?tab=stats';
+    var model = ShareImage.statsModel(t, stats, mvp, { url: url });
+    return {
+      kind: 'stats', title: t.name + ' — Tournament stats', url: url,
+      svg: ShareImage.statsSvg(model), caption: ShareImage.statsCaption(model),
+      filenameBase: ShareImage.slugify(t.name) + '-stats-leaders'
+    };
+  }
+  // Rasterise the standalone SVG at 2x (2400px wide) so the PNG
+  // stays crisp in WhatsApp/Facebook feeds.
+  function svgToPngBlob(svg) {
+    return new Promise(function (resolve, reject) {
+      var w = Number((svg.match(/width="(\d+)"/) || [])[1]) || 1200;
+      var h = Number((svg.match(/height="(\d+)"/) || [])[1]) || 800;
+      var svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var canvas = document.createElement('canvas');
+          canvas.width = w * 2; canvas.height = h * 2;
+          var ctx2 = canvas.getContext('2d');
+          ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(svgUrl);
+          if (canvas.toBlob) canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('PNG failed')); }, 'image/png');
+          else reject(new Error('PNG not supported'));
+        } catch (e) { reject(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(svgUrl); reject(new Error('Image failed')); };
+      img.src = svgUrl;
+    });
+  }
+  function downloadBlob(blob, filename) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+  function wireShareImageCard(root, info) {
+    if (!info || typeof ShareImage === 'undefined') return;
+    var card = $('[data-shareimg-kind="' + info.kind + '"]', root);
+    if (!card) return;
+    function copyText(text, doneMsg) {
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var okCopy = false;
+        try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+        document.body.removeChild(ta);
+        toast(okCopy ? doneMsg : 'Copy failed — select the caption and copy it manually.', okCopy ? undefined : 'error');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast(doneMsg); }, fallback);
+      } else fallback();
+    }
+    var pngBtn = $('[data-shareimg-png]', card);
+    if (pngBtn) pngBtn.onclick = function () {
+      pngBtn.disabled = true;
+      svgToPngBlob(info.svg).then(function (blob) {
+        downloadBlob(blob, info.filenameBase + '.png');
+        toast('PNG downloaded — attach it to your WhatsApp or Facebook post.');
+      }).catch(function () {
+        toast('PNG could not be made on this device — the SVG download works instead.', 'error');
+      }).then(function () { pngBtn.disabled = false; });
+    };
+    var svgBtn = $('[data-shareimg-svg]', card);
+    if (svgBtn) svgBtn.onclick = function () {
+      downloadBlob(new Blob([info.svg], { type: 'image/svg+xml' }), info.filenameBase + '.svg');
+      toast('SVG downloaded.');
+    };
+    var copyBtn = $('[data-shareimg-copy]', card);
+    if (copyBtn) copyBtn.onclick = function () { copyText(info.caption, 'Caption copied — paste it with your image.'); };
+    var nativeBtn = $('[data-shareimg-native]', card);
+    if (nativeBtn) {
+      if (!navigator.share) { nativeBtn.style.display = 'none'; }
+      else nativeBtn.onclick = function () {
+        nativeBtn.disabled = true;
+        svgToPngBlob(info.svg).then(function (blob) {
+          var file = null;
+          try { file = new File([blob], info.filenameBase + '.png', { type: 'image/png' }); } catch (e) { file = null; }
+          if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+            return navigator.share({ title: info.title, text: info.caption, files: [file] });
+          }
+          return navigator.share({ title: info.title, text: info.caption, url: info.url });
+        }).catch(function () { /* user cancelled or share failed */ })
+          .then(function () { nativeBtn.disabled = false; });
+      };
+    }
+    var captionBox = $('textarea', card);
+    if (captionBox) captionBox.onclick = function () { captionBox.select(); };
   }
 
   function viewMatch(app, id) {

@@ -1,6 +1,8 @@
 # CricMan — Cricket Tournament & Live Scoring
 
-**Version:** v9.23.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.22.0). Requires Node.js ≥22.
+**Version:** v9.25.0 (Next.js 16.5 + MySQL — standalone self-hosted deployment, see DEPLOYMENT.md; SRS v2.24.0). Requires Node.js ≥22.
+
+**What's new in v9.25.0:** Shareable standings and stats images — post your tournament to WhatsApp or Facebook as one polished picture. The **Points table** tab gains a **Share the points table** card with a live preview of the standings as an image: the tournament name and date on the navy-to-maroon banner, every team with its colour badge, played/won/lost, net run rate, points and last-five form badges (green W, red L…), the leader marked, and one table per group when your tournament has groups. The **Stats** tab gains a **Share the stats leaders** card: Orange Cap and Purple Cap holders, the MVP leader, top-5 batters and bowlers, and the MVP leaderboard. On either card tap **Download PNG** (a crisp 2400px image ready to attach to a post), **Download SVG**, **Copy caption** for a ready-made caption with the link, or **Share image…** on a phone to send the picture straight to WhatsApp. The images are made on your device from the same numbers the tabs show — existing tournaments can share them immediately, and nothing about data or permissions changed.
 
 **What's new in v9.24.0:** Six requested updates. **Match setup:** the Playing XI picker gains **Select all** (ticks the whole squad — if that exceeds the XI size, Start stays blocked with the counts shown, e.g. "12 selected, max 11 — remove 1", until you trim) and an inline **Add player** box so a missing player can join the squad and be selected without leaving the setup page. **Group fixtures:** the Generate fixtures card gains **group settings** — number of groups, assignment (sequential, snake/seeded, or random draw) and naming (Group A, B, C… or Pool A, B, C…) with a live preview; generating saves each team's group, adds a round-robin inside every group, and the points table shows one table per group (teams also get a Group selector on the Teams tab). **Icons:** every emoji in the interface is now a crisp inline SVG icon in the hub colours. **PDF scorecard:** the download is now a colourful, complete match report — gradient hero header, team-colour tables, partnerships, milestones, Manhattan and worm charts, wagon wheels, full ball-by-ball commentary, the MVP impact table, super-over and rain-revision notes. **Settings:** change your password from the new **Settings** item in the top bar (the dashboard card is gone). **Login:** a show/hide eye toggle on the password field (also on the Settings password fields).
 
@@ -491,6 +493,7 @@ public/js/scoring.js        Pure scoring engine (no DOM; Node-testable via UMD)
 public/js/points.js         Points table + NRR (pure, Node-testable)
 public/js/settings.js       Settings inheritance Global → Tournament → Match
 public/js/stats.js          Man of the Match impact points + tournament stats (pure, Node-testable)
+public/js/shareimage.js     Shareable standings/stats images: hub-style SVG artwork + captions (pure, Node-testable)
 public/js/career.js         Player career stats across tournaments + search/sort helpers (pure, Node-testable)
 public/js/storage.js        localStorage schema, seed data, export/import, undo/redo, bulk add, standalone matches, swap events, pure scoreOps
 public/js/auth.js           Local-mode login/logout, session, admin user management
@@ -530,11 +533,11 @@ Routes: `#/` home · `#/tournaments` · `#/players` career directory · `#/playe
 npm test
 ```
 
-runs all seventeen suites (368 tests): scoring (20), storage (36), stats (7), career (12 — cross-tournament identity merging, aggregates vs the Stats tab, breakdowns, match lines, leaders, search/sort), mvp (7 — impact aggregation, MoM bonus, ranking tie-breaks), commentary (20 — generated lines, milestones, over summaries), wagonwheel (14 — shot-map geometry and empty states),
+runs all thirty-one suites (592 tests): scoring (20), storage (36), stats (7), career (12 — cross-tournament identity merging, aggregates vs the Stats tab, breakdowns, match lines, leaders, search/sort), mvp (7 — impact aggregation, MoM bonus, ranking tie-breaks), commentary (20 — generated lines, milestones, over summaries), wagonwheel (14 — shot-map geometry and empty states),
 superover (15 — super-over limits, outcome, stats/NRR exclusion, undo boundary),
 charts (12 — Manhattan/worm derivation and SVG),
 shotdirection (15 — 8-zone model, qualifying balls, normalization, summaries, undo/redo), scroll (5), pdf (7),
-design (16 — hub design: no picker, navy/magenta tokens, form/countdown/progress/bracket computations, responsive safeguards, contrast), the server API (147, including route-dispatch
+design (16 — hub design: no picker, navy/magenta tokens, form/countdown/progress/bracket computations, responsive safeguards, contrast), shareimage (13 — standings/stats share-image models, hub-style SVG artwork with form-badge fit and WCAG-AA palette, captions, card markup), the server API (147, including route-dispatch
 simulation and watermark-robustness regression tests),
 backend session-race regressions (8), the MySQL data-layer tests
 (15 — shim placeholders, affectedRows conflict paths, TINYINT/JSON
