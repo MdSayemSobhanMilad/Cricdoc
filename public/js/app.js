@@ -506,6 +506,7 @@
       : (seg[0] === 'tournaments' || seg[0] === 'tournament') ? 'tournaments'
       : (seg[0] === 'players' || seg[0] === 'player') ? 'players'
       : seg[0] === 'headtohead' ? 'headtohead'
+      : seg[0] === 'records' ? 'records'
       : seg[0] === 'dashboard' ? 'dashboard'
       : seg[0] === 'admin' ? 'admin-' + (seg[1] || '')
       : '';
@@ -514,7 +515,8 @@
       return '<a href="' + href + '"' + (on ? ' class="nav-active" aria-current="page"' : '') + '>' + label + '</a>';
     }
     var html = navLink('#/', 'Home', 'home') + navLink('#/tournaments', 'Tournaments', 'tournaments') +
-      navLink('#/players', 'Players', 'players') + navLink('#/headtohead', 'Head-to-Head', 'headtohead');
+      navLink('#/players', 'Players', 'players') + navLink('#/headtohead', 'Head-to-Head', 'headtohead') +
+      navLink('#/records', 'Records', 'records');
     if (u) {
       html += navLink('#/dashboard', 'Dashboard', 'dashboard');
       if (can('tournament.create')) html += navLink('#/tournament/new', '+ Tournament', 'tournaments');
@@ -583,6 +585,7 @@
       if (seg[0] === 'player' && seg[1]) { var pkey = seg[1]; try { pkey = decodeURIComponent(seg[1]); } catch (e) { /* keep raw key */ } return viewPlayer(app, pkey); }
       if (seg[0] === 'headtohead' && seg[1] && seg[2]) { var hkA = seg[1], hkB = seg[2]; try { hkA = decodeURIComponent(seg[1]); hkB = decodeURIComponent(seg[2]); } catch (e) { /* keep raw keys */ } return viewHeadToHeadPair(app, hkA, hkB); }
       if (seg[0] === 'headtohead') return viewHeadToHead(app);
+      if (seg[0] === 'records') return viewRecords(app);
       if (seg[0] === 'tournament' && seg[1] === 'new') return viewTournamentForm(app, null);
       if (seg[0] === 'tournament' && seg[2] === 'edit') return viewTournamentForm(app, seg[1]);
       if (seg[0] === 'tournament' && seg[1]) return viewTournament(app, seg[1], route.query.tab || 'overview');
@@ -1122,6 +1125,16 @@
       ' maiden(s), ' + bw.fiveWicketHauls + ' five-wicket haul(s) · Fielding: ' + p.field.catches + ' catch(es), ' +
       p.field.stumpings + ' stumping(s), ' + p.field.runouts + ' run-out(s)</p></div></div>';
 
+    if (typeof Records !== 'undefined') {
+      var held = Records.recordsForPlayer(computeRecordsNow(), p.key);
+      if (held.length) {
+        html += '<div class="card"><h3>📖 Records held</h3><div class="record-held">' +
+          held.map(function (r) {
+            return '<span class="team-pill">' + r.icon + ' ' + esc(r.title) + ': <strong>' + esc(r.figure) + '</strong>' +
+              (r.matchId ? ' · <a href="#/match/' + r.matchId + '">' + fmtDate(r.date) + '</a>' : '') + '</span>';
+          }).join('') + '</div><p class="small muted">All-time records across every tournament you can view — see the <a href="#/records">record book</a>.</p></div>';
+      }
+    }
     html += '<div class="card"><h3>By tournament</h3><div class="table-wrap"><table><thead><tr><th>Tournament</th><th>Team</th>' +
       '<th class="num">Mat</th><th class="num">Inns</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th>' +
       '<th class="num">Wkts</th><th class="num">BBI</th><th class="num">Econ</th><th class="num">Fielding</th><th class="num">MoM</th></tr></thead><tbody>' +
@@ -1469,6 +1482,137 @@
     app.innerHTML = html;
   }
 
+
+  /* ---------- Records (the record book) ---------- */
+  // Records over the same sources as careers/rivalries. Completed
+  // scorecards preload in server mode; computeRecordsNow assumes
+  // they are present (used on the player profile, where loadCareer
+  // has already ensured them).
+  function computeRecordsNow() {
+    var sources = careerSources();
+    var scores = {};
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) { var sc = Storage.loadScore(m.id); if (sc) scores[m.id] = sc; });
+    });
+    return Records.computeRecords(sources, scores, { globalSettings: Storage.loadSettings() });
+  }
+  function loadRecords(app) {
+    var sources = careerSources();
+    var missing = [];
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) {
+        if (m.status === 'completed' && !Storage.scoreLoaded(m.id)) missing.push(m.id);
+      });
+    });
+    if (missing.length) {
+      app.innerHTML = '<div class="empty">Loading the record book…</div>';
+      var tok = renderToken;
+      Storage.ensureScores(missing).then(function () { if (tok === renderToken) render(); });
+      return null;
+    }
+    return computeRecordsNow();
+  }
+  function recordPlayerLink(e) {
+    if (!e || !e.key || e.key.indexOf('id:') === 0) return esc(e ? e.name : '—');
+    return '<a href="#/player/' + encodeURIComponent(e.key) + '">' + esc(e.name) + '</a>';
+  }
+  function recordMatchLink(e) {
+    if (!e || !e.matchId) return '—';
+    return '<a href="#/match/' + e.matchId + '">' + esc(e.tournamentName || 'Match') +
+      (e.label ? ' · ' + esc(e.label) : '') + '</a>';
+  }
+  function recordContext(cat, e) {
+    var parts = [];
+    if (cat.kind === 'team') parts.push(esc(e.teamName) + (e.opponentName ? ' v ' + esc(e.opponentName) : ''));
+    else if (cat.kind === 'player') parts.push(esc(e.teamName || '—') + (e.opponentName ? ' v ' + esc(e.opponentName) : ''));
+    else parts.push(esc(e.teamName || '—'));
+    if (e.tournamentName) parts.push(esc(e.tournamentName));
+    if (e.date) parts.push(fmtDate(e.date));
+    return parts.join(' · ');
+  }
+
+  function viewRecords(app) {
+    var rec = loadRecords(app);
+    if (!rec) return;
+    var html = '<h1>Records</h1><p class="muted">The CricMan record book — the best team totals, scores, ' +
+      'bowling figures and fastest marks across every tournament you can view. ' + esc(Records.IDENTITY_NOTE) + '</p>';
+    if (!rec.completedMatches) {
+      app.innerHTML = html + '<div class="empty"><h3>No records yet</h3>' +
+        '<p>Records appear after the first completed match. Score a match to the end and the record book opens here.</p></div>';
+      return;
+    }
+    var c = rec.counts;
+    html += '<div class="hub-hero records-hero"><div class="hero-kicker">CricMan record book</div>' +
+      '<h1>All-time records</h1><p class="hero-sub">From ' + rec.completedMatches + ' completed match' +
+      (rec.completedMatches === 1 ? '' : 'es') + ' and ' + c.inningsCounted + ' innings. ' + esc(Records.RULES_NOTE) + '</p>' +
+      '<div class="hero-stats">' +
+      '<div class="hero-stat"><div class="hero-stat-num">' + c.fifties + '</div><div class="hero-stat-label">Fifties</div></div>' +
+      '<div class="hero-stat"><div class="hero-stat-num">' + c.hundreds + '</div><div class="hero-stat-label">Hundreds</div></div>' +
+      '<div class="hero-stat"><div class="hero-stat-num">' + c.fiveFors + '</div><div class="hero-stat-label">Five-wicket hauls</div></div>' +
+      '<div class="hero-stat"><div class="hero-stat-num">' + rec.completedMatches + '</div><div class="hero-stat-label">Matches counted</div></div>' +
+      '</div></div>';
+
+    // Holder cards
+    html += '<div class="record-holders">' + Records.CATEGORIES.map(function (cat) {
+      var h = rec.holders[cat.id];
+      var who = !h ? '<p class="muted">Not yet set.</p>'
+        : cat.kind === 'team'
+          ? '<p class="record-who">' + h2hAvatar(h.teamName) + ' <strong>' + esc(h.teamName) + '</strong></p>'
+          : '<p class="record-who">' + playerAvatarHTML(h.name, TeamColors.fallbackColor(h.teamName || h.name), 'sm') +
+            '<strong>' + recordPlayerLink(h) + '</strong></p>';
+      return '<div class="card record-card"><h3>' + cat.icon + ' ' + esc(cat.title) + '</h3>' +
+        (h ? '<p class="record-figure">' + esc(Records.figureOf(cat.id, h)) + '</p>' + who +
+          '<p class="small muted">' + recordContext(cat, h) + '<br>' + recordMatchLink(h) + '</p>'
+          : who) + '</div>';
+    }).join('') + '</div>';
+
+    // Top-10 lists
+    Records.CATEGORIES.forEach(function (cat) {
+      var list = rec.lists[cat.list] || [];
+      html += '<div class="card"><h3>' + cat.icon + ' ' + esc(cat.title) + ' — top ' + Records.LIST_LIMIT + '</h3>';
+      if (!list.length) {
+        html += '<div class="empty">No entry yet — this record is waiting for its first holder.</div></div>';
+        return;
+      }
+      var head, rowFn;
+      if (cat.kind === 'team') {
+        head = '<th class="num">#</th><th>Team</th><th class="num">Figure</th><th class="num">RR</th><th class="num">4s/6s</th><th>Match</th><th>Date</th>';
+        rowFn = function (e, i) {
+          return '<tr' + (i === 0 ? ' class="record-row-top"' : '') + '><td class="num">' + (i + 1) + '</td>' +
+            '<td>' + h2hAvatar(e.teamName) + ' <strong>' + esc(e.teamName) + '</strong>' +
+            (e.opponentName ? ' <span class="small muted">v ' + esc(e.opponentName) + '</span>' : '') + '</td>' +
+            '<td class="num"><strong>' + esc(Records.figureOf(cat.id, e)) + '</strong></td>' +
+            '<td class="num">' + (e.runRate == null ? '—' : cnum(e.runRate)) + '</td>' +
+            '<td class="num">' + (e.fours == null ? '—' : e.fours + '/' + e.sixes) + '</td>' +
+            '<td>' + recordMatchLink(e) + '</td><td>' + fmtDate(e.date) + '</td></tr>';
+        };
+      } else if (cat.kind === 'overall') {
+        head = '<th class="num">#</th><th>Player</th><th>Team</th><th class="num">Sixes</th><th class="num">Inns</th><th class="num">Runs</th><th class="num">Matches</th>';
+        rowFn = function (e, i) {
+          return '<tr' + (i === 0 ? ' class="record-row-top"' : '') + '><td class="num">' + (i + 1) + '</td>' +
+            '<td>' + playerAvatarHTML(e.name, TeamColors.fallbackColor(e.teamName || e.name), 'sm') + '<strong>' + recordPlayerLink(e) + '</strong></td>' +
+            '<td>' + esc(e.teamName || '—') + '</td><td class="num"><strong>' + e.sixes + '</strong></td>' +
+            '<td class="num">' + e.inns + '</td><td class="num">' + e.runs + '</td><td class="num">' + e.matches + '</td></tr>';
+        };
+      } else {
+        head = '<th class="num">#</th><th>Player</th><th>Team</th><th class="num">Figure</th><th>Match</th><th>Date</th>';
+        rowFn = function (e, i) {
+          return '<tr' + (i === 0 ? ' class="record-row-top"' : '') + '><td class="num">' + (i + 1) + '</td>' +
+            '<td>' + playerAvatarHTML(e.name, TeamColors.fallbackColor(e.teamName || e.name), 'sm') + '<strong>' + recordPlayerLink(e) + '</strong></td>' +
+            '<td>' + esc(e.teamName || '—') + (e.opponentName ? ' <span class="small muted">v ' + esc(e.opponentName) + '</span>' : '') + '</td>' +
+            '<td class="num"><strong>' + esc(Records.figureOf(cat.id, e)) + '</strong></td>' +
+            '<td>' + recordMatchLink(e) + '</td><td>' + fmtDate(e.date) + '</td></tr>';
+        };
+      }
+      html += '<div class="table-wrap"><table><thead><tr>' + head + '</tr></thead><tbody>' +
+        list.map(rowFn).join('') + '</tbody></table></div></div>';
+    });
+
+    html += '<p class="small muted">' + esc(Records.RULES_NOTE) + ' ' + esc(Records.IDENTITY_NOTE) +
+      ' Player names open their career profile, where records they hold are badged.</p>';
+    app.innerHTML = html;
+  }
+
   /* ---------- Tournament detail ---------- */
   function viewTournament(app, id, tab) {
     var t = Storage.getTournament(id);
@@ -1671,6 +1815,28 @@
         return mm ? matchTitle(t, mm) : mid;
       } });
       html += tmsHTML || '<div class="empty">Milestones appear when a batter reaches fifty, a bowler takes five wickets, or someone claims a hat-trick.</div>';
+      html += '</div>';
+    }
+
+    if (typeof Records !== 'undefined') {
+      var trec = Records.tournamentRecords(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card"><h3>📖 Tournament records</h3>';
+      var holderRows = Records.CATEGORIES.map(function (cat) {
+        var h = trec.holders[cat.id];
+        if (!h) return '';
+        var who = cat.kind === 'team' ? esc(h.teamName) : careerLink(t, null, h.name);
+        // careerLink needs a playerId; fall back to a direct profile link by key.
+        if (cat.kind !== 'team' && h.key && h.key.indexOf('id:') !== 0) who = '<a href="#/player/' + encodeURIComponent(h.key) + '">' + esc(h.name) + '</a>';
+        var mm = h.matchId ? matches.filter(function (y) { return y.id === h.matchId; })[0] : null;
+        return '<tr><td>' + cat.icon + ' ' + esc(cat.title) + '</td><td><strong>' + esc(Records.figureOf(cat.id, h)) + '</strong></td>' +
+          '<td>' + who + (cat.kind !== 'team' && h.teamName ? ' <span class="small muted">(' + esc(h.teamName) + ')</span>' : '') + '</td>' +
+          '<td>' + (h.matchId ? '<a href="#/match/' + h.matchId + '">' + esc(mm ? matchTitle(t, mm) : h.matchId) + '</a>' : '—') + '</td>' +
+          '<td>' + fmtDate(h.date) + '</td></tr>';
+      }).filter(function (x) { return x; }).join('');
+      html += holderRows
+        ? '<div class="table-wrap"><table><thead><tr><th>Record</th><th>Figure</th><th>Holder</th><th>Match</th><th>Date</th></tr></thead><tbody>' + holderRows + '</tbody></table></div>' +
+          '<p class="small muted">This tournament’s record holders. The all-time <a href="#/records">record book</a> combines every tournament you can view, with top-10 lists per record.</p>'
+        : '<div class="empty">Records appear after the first completed match.</div>';
       html += '</div>';
     }
 

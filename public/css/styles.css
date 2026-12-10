@@ -515,6 +515,17 @@ th, td { padding: .45rem .5rem; }
 }
 
 /* Print: clean scorecard only — light styling */
+
+/* Records — the record book (v9.21.0) */
+.records-hero .hero-sub { max-width: 46rem; }
+.record-holders { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); margin-bottom: 1rem; }
+.record-card { border-top: 4px solid var(--brand); margin: 0; }
+.record-card h3 { margin-top: 0; }
+.record-figure { font-size: 1.45rem; font-weight: 800; color: var(--ink); margin: .2rem 0 .35rem; font-variant-numeric: var(--num-variant); }
+.record-who { margin: .15rem 0; }
+.record-row-top { background: var(--accent-soft-bg); }
+.record-held { display: flex; gap: .45rem; flex-wrap: wrap; }
+
 @media print {
   .site-header, .site-footer, .no-print, .btn, .tabs, #toast-root, .modal-backdrop, .brand-hero, .hub-hero { display: none !important; }
   body { background: #fff; }
