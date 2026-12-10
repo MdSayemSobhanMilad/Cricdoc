@@ -377,11 +377,11 @@ test('UI wiring: script load order, scorecard + Stats hooks, token-only styles',
   ok(index.indexOf('js/settings.js') < index.indexOf('js/partnerships.js'), 'partnerships.js loads after settings.js');
   ok(index.indexOf('js/partnerships.js') < index.indexOf('js/app.js'), 'partnerships.js loads before app.js');
   has(app, 'Partnerships.partnershipsHTML', 'scorecard partnerships rendered');
-  has(app, '<h3>Partnerships</h3>', 'scorecard section heading');
+  has(app, "'<h3>' + T('match.partnerships') + '</h3>'", 'scorecard section heading (localized since v9.23.0)');
   has(app, 'Partnerships.highestPartnerships', 'highest list computed');
   has(app, 'Highest partnerships', 'Stats card rendered');
-  ok(app.indexOf('Fall of wickets') < app.indexOf('Partnerships.partnershipsHTML') &&
-     app.indexOf('Partnerships.partnershipsHTML') < app.indexOf('Ball by ball'),
+  ok(app.indexOf("T('match.fallOfWickets')") < app.indexOf('Partnerships.partnershipsHTML') &&
+     app.indexOf('Partnerships.partnershipsHTML') < app.indexOf("T('match.ballByBall')"),
      'partnerships sit between fall of wickets and ball by ball');
   const pshipCss = css.slice(css.indexOf('.pship-milestone'), css.indexOf('.pship-milestone') + 200);
   ok(pshipCss.indexOf('#') === -1, 'partnership styles use tokens, no hard-coded colours');

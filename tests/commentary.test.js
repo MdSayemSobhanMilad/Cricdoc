@@ -349,7 +349,7 @@ test('UI wiring: load order, scorecard + scoring hooks, token-only styles', () =
   const app = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
   has(app, 'Commentary.latestCommentaryHTML', 'latest line wired');
   has(app, 'Commentary.commentaryHTML', 'full feed wired');
-  has(app, "'<h3>Commentary</h3>'", 'scorecard section heading');
+  has(app, "'<h3>' + T('match.commentary') + '</h3>'", 'scorecard section heading (localized since v9.23.0)');
   has(app, 'hideLatest: true', 'scoring scorecard hides the duplicate latest strip');
   const css = fs.readFileSync(path.join(root, 'public/css/styles.css'), 'utf8');
   has(css, '.commentary-latest', 'latest styles');

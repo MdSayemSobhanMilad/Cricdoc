@@ -366,7 +366,7 @@ test('index loads headtohead.js before app.js', () => {
 
 test('app wires nav, routes, picker and pair views', () => {
   const app = read('public/js/app.js');
-  has(app, "navLink('#/headtohead', 'Head-to-Head', 'headtohead')");
+  has(app, "navLink('#/headtohead', T('nav.headtohead'), 'headtohead')");
   has(app, "seg[0] === 'headtohead' && seg[1] && seg[2]");
   has(app, 'function viewHeadToHead(app)');
   has(app, 'function viewHeadToHeadPair(app, keyA, keyB)');
@@ -391,7 +391,7 @@ test('styles use hub tokens for the rivalry hero and bars', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.22.0');
+  eq(pkg.version, '9.23.0');
   has(pkg.scripts.test, 'tests/headtohead.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.17.0:**");
@@ -399,7 +399,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-STA-17');
   has(srs, 'FR-STA-19');
-  has(srs, '| Document version | 2.21.0 |');
+  has(srs, '| Document version | 2.22.0 |');
   has(srs, 'v9.17.0');
 });
 

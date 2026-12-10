@@ -255,7 +255,7 @@ test('app wires calendar, clashes, next-up and schedule labels', () => {
   has(app, 'Scheduling.groupByDay(matches)');
   has(app, 'Scheduling.findConflicts(matches)');
   has(app, 'Scheduling.nextUpcoming(allMatches)');
-  has(app, '⏰ Next match');
+  has(app, "T('home.nextMatch')");
   has(app, 'data-fixtures-view="calendar"');
   has(app, 'Schedule clashes');
   has(app, 'Scheduling.scheduleStatus(m)');
@@ -286,7 +286,7 @@ test('styles cover the calendar with hub tokens only', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.22.0');
+  eq(pkg.version, '9.23.0');
   has(pkg.scripts.test, 'tests/scheduling.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.18.0:**");
@@ -294,7 +294,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-FIX-04');
   has(srs, 'FR-FIX-06');
-  has(srs, '| Document version | 2.21.0 |');
+  has(srs, '| Document version | 2.22.0 |');
   has(srs, 'v9.18.0');
 });
 

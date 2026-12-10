@@ -21,9 +21,24 @@
   var Backend = window.Backend;
   var Storage = Backend.storage, Auth = Backend.auth, Permissions = window.Permissions,
       Settings = window.Settings, Scoring = window.Scoring, Points = window.Points,
-      Hub = window.Hub, TeamColors = window.TeamColors, ScorerPad = window.ScorerPad,
+      Hub = window.Hub, TeamColors = window.TeamColors, ScorerPad = window.ScorerPad, I18n = window.I18n,
       Stats = window.Stats, Career = window.Career, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
   var can = Permissions.can;
+  // Language (FR-UI-11): per-device Bangla/English preference.
+  // Stored names (teams/players/tournaments) are never translated.
+  function langStorage() { try { return window.localStorage; } catch (e) { return null; } }
+  var lang = I18n ? I18n.loadLang(langStorage()) : 'en';
+  function T(key, vars) { return I18n ? I18n.t(lang, key, vars) : key; }
+  function num(v) { return I18n ? I18n.digits(v, lang) : String(v == null ? '' : v); }
+  function applyLangAttrs() {
+    if (!I18n) return;
+    var a = I18n.htmlAttrs(lang);
+    document.documentElement.lang = a.lang;
+    document.documentElement.dir = a.dir;
+    document.title = a.title;
+    var nav = $('#main-nav');
+    if (nav) nav.setAttribute('aria-label', T('nav.main'));
+  }
   var renderToken = 0;          // guards async score loads against stale renders
   var pendingRemoteRender = false; // a remote update arrived while a modal was open
 
@@ -39,11 +54,15 @@
   function fmtDate(d) { return d ? esc(d) : '—'; }
   // Fixture scheduling (v9.18.0): date + optional start time + venue.
   function schedTime(m) { return Scheduling.formatTime(m); }
-  function schedLabel(m) { return Scheduling.scheduleLabel(m); }
+  function schedLabel(m) { return I18n ? I18n.scheduleLabel(lang, m, Scheduling) : Scheduling.scheduleLabel(m); }
   function schedWhen(m) {
     var d = Scheduling.dateOf(m);
-    if (!d) return 'Date TBC';
-    return fmtDate(d) + (schedTime(m) ? ' · ' + esc(schedTime(m)) : ' · Time TBC');
+    if (!d) return T('common.dateTbc');
+    return (I18n ? esc(I18n.formatDateLabel(lang, d)) : fmtDate(d)) + (schedTime(m) ? ' · ' + esc(num(schedTime(m))) : ' · ' + T('common.timeTbc'));
+  }
+  function countdownText(m) {
+    var cd = Scheduling.scheduleStatus(m);
+    return I18n ? I18n.countdownLabel(lang, cd, m, Scheduling) : cd.label;
   }
   function fmtTime(iso) {
     if (!iso) return '—';
@@ -72,20 +91,20 @@
   }
   function updateModeBadge() {
     var el = $('#mode-badge');
-    if (el) el.textContent = Backend.modeLabel();
+    if (el) el.textContent = Backend.isServer() ? Backend.modeLabel() : T('app.modeLocal');
     var foot = $('#footer-note');
     if (foot) {
       foot.textContent = Backend.isServer()
-        ? 'Server mode — data is saved on the server (MySQL database) and shared by every device. Public visitors can watch live and completed matches without an account.'
+        ? T('app.footerServer')
         : Backend.isUnsetup()
-          ? 'Server database detected but not set up yet — see the setup instructions above.'
-          : 'Local mode — data is stored in this browser only (localStorage). Use Export/Import to back up or move devices. Public visitors can watch live and completed matches without an account.';
+          ? T('app.footerUnsetup')
+          : T('app.footerLocal');
     }
   }
   function teamName(t, teamId) {
-    if (!teamId) return 'TBD';
+    if (!teamId) return T('common.tbd');
     var team = (t.teams || []).filter(function (x) { return x.id === teamId; })[0];
-    return team ? team.name : 'Unknown team';
+    return team ? team.name : T('common.unknownTeam');
   }
   function playerName(t, playerId) {
     var p = (t.players || []).filter(function (x) { return x.id === playerId; })[0];
@@ -96,7 +115,7 @@
   }
   function matchTitle(t, m) {
     if (m.teamAId && m.teamBId) return teamName(t, m.teamAId) + ' vs ' + teamName(t, m.teamBId);
-    return m.label || 'TBD vs TBD';
+    return m.label || T('common.tbd') + ' ' + T('common.vs').toLowerCase() + ' ' + T('common.tbd');
   }
   function playerRole(t, playerId) {
     var p = (t.players || []).filter(function (x) { return x.id === playerId; })[0];
@@ -128,7 +147,7 @@
     return Scheduling.sortedMatches(Storage.loadMatches().filter(function (m) { return m.tournamentId === tournamentId; }));
   }
   function statusBadge(status) {
-    return '<span class="badge badge-' + esc(status) + '">' + esc(status) + '</span>';
+    return '<span class="badge badge-' + esc(status) + '">' + esc(I18n ? I18n.statusLabel(lang, status) : status) + '</span>';
   }
   function ballTypeIcon(bt) { return bt === 'red' ? '🔴' : bt === 'pink' ? '🩷' : '⚪'; }
 
@@ -295,7 +314,7 @@
     if (Scoring.isSuperOverInnings(innMeta)) {
       return 'Super over ' + (innMeta.superOverRound || 1) + ' — ' + teamName(t, innMeta.battingTeamId);
     }
-    return 'Innings ' + (index + 1);
+    return T('match.innings') + ' ' + num(index + 1);
   }
   function replayInnings(t, m, innMeta) {
     var state = Scoring.replay(inningsConfig(t, m, innMeta), innMeta.balls || []);
@@ -514,26 +533,33 @@
       var on = key === activeKey;
       return '<a href="' + href + '"' + (on ? ' class="nav-active" aria-current="page"' : '') + '>' + label + '</a>';
     }
-    var html = navLink('#/', 'Home', 'home') + navLink('#/tournaments', 'Tournaments', 'tournaments') +
-      navLink('#/players', 'Players', 'players') + navLink('#/headtohead', 'Head-to-Head', 'headtohead') +
-      navLink('#/records', 'Records', 'records');
+    var html = navLink('#/', T('nav.home'), 'home') + navLink('#/tournaments', T('nav.tournaments'), 'tournaments') +
+      navLink('#/players', T('nav.players'), 'players') + navLink('#/headtohead', T('nav.headtohead'), 'headtohead') +
+      navLink('#/records', T('nav.records'), 'records');
     if (u) {
-      html += navLink('#/dashboard', 'Dashboard', 'dashboard');
-      if (can('tournament.create')) html += navLink('#/tournament/new', '+ Tournament', 'tournaments');
+      html += navLink('#/dashboard', T('nav.dashboard'), 'dashboard');
+      if (can('tournament.create')) html += navLink('#/tournament/new', T('nav.newTournament'), 'tournaments');
     }
     if (Permissions.isAdmin(u)) {
-      html += navLink('#/admin/users', 'Users', 'admin-users') + navLink('#/admin/settings', 'Settings', 'admin-settings') +
-        navLink('#/admin/activity', 'Activity', 'admin-activity') + navLink('#/admin/data', 'Data', 'admin-data');
+      html += navLink('#/admin/users', T('nav.users'), 'admin-users') + navLink('#/admin/settings', T('nav.settings'), 'admin-settings') +
+        navLink('#/admin/activity', T('nav.activity'), 'admin-activity') + navLink('#/admin/data', T('nav.data'), 'admin-data');
     }
+    if (I18n) html += I18n.toggleHTML(lang);
     if (u) {
-      html += '<span class="user-chip">' + esc(u.displayName) + (u.role === 'admin' ? ' · Admin' : '') + '</span>' +
-        '<button class="btn-nav" id="nav-logout">Logout</button>';
+      html += '<span class="user-chip">' + esc(u.displayName) + (u.role === 'admin' ? ' · ' + T('nav.admin') : '') + '</span>' +
+        '<button class="btn-nav" id="nav-logout">' + T('nav.logout') + '</button>';
     } else {
-      html += '<a class="btn-nav" href="#/login" style="text-decoration:none">Login</a>';
+      html += '<a class="btn-nav" href="#/login" style="text-decoration:none">' + T('nav.login') + '</a>';
     }
     $('#main-nav').innerHTML = html;
+    var lt = $('#btn-lang-toggle');
+    if (lt) lt.onclick = function () {
+      lang = I18n.saveLang(langStorage(), I18n.nextLang(lang));
+      applyLangAttrs();
+      render();
+    };
     var lo = $('#nav-logout');
-    if (lo) lo.onclick = async function () { await Auth.logout(); toast('Logged out.'); navigate('#/'); render(); };
+    if (lo) lo.onclick = async function () { await Auth.logout(); toast(T('nav.loggedOut')); navigate('#/'); render(); };
   }
 
   // Scroll preservation: re-rendering the SAME view (ball entry, undo,
@@ -557,6 +583,7 @@
   }
 
   function render() {
+    applyLangAttrs();
     document.body.classList.remove('pad-big-active'); // scoring view re-adds it in big-pad mode
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     renderToken++;
@@ -571,7 +598,7 @@
     // routes need their score present before rendering.
     if (Backend.isServer() && seg[0] === 'match' && seg[1] && seg[1] !== 'new' && seg[1] !== 'new-standalone' &&
         seg[2] !== 'edit' && !Storage.scoreLoaded(seg[1])) {
-      app.innerHTML = '<div class="empty">Loading scorecard…</div>';
+      app.innerHTML = '<div class="empty">' + T('match.loadingScorecard') + '</div>';
       var tok = renderToken;
       Storage.ensureScore(seg[1]).then(function () { if (tok === renderToken) render(); });
       return;
@@ -602,12 +629,12 @@
       if (seg[0] === 'admin' && seg[1] === 'settings') return viewAdminSettings(app);
       if (seg[0] === 'admin' && seg[1] === 'activity') return viewAdminActivity(app);
       if (seg[0] === 'admin' && seg[1] === 'data') return viewAdminData(app);
-      app.innerHTML = '<div class="empty"><h2>Page not found</h2><p><a href="#/">Go home</a></p></div>';
+      app.innerHTML = '<div class="empty"><h2>' + T('match.pageNotFound') + '</h2><p><a href="#/">' + T('match.goHome') + '</a></p></div>';
     }
     try {
       dispatch();
     } catch (err) {
-      app.innerHTML = '<div class="empty"><h2>Something went wrong</h2><p>' + esc(err.message) + '</p><p><a href="#/">Go home</a></p></div>';
+      app.innerHTML = '<div class="empty"><h2>' + T('match.somethingWrong') + '</h2><p>' + esc(err.message) + '</p><p><a href="#/">' + T('match.goHome') + '</a></p></div>';
     }
     lastRouteKey = key;
     if (preserve) scrollKeeper.restore(savedY);
@@ -679,64 +706,79 @@
   function formBadgesHTML(t, teamId) {
     var form = Hub.formForTeam(teamId, matchesOf(t.id), 5);
     if (!form.length) return '<span class="muted small">—</span>';
-    return '<span class="form-badges" title="Last ' + form.length + ' results, oldest to newest">' +
+    return '<span class="form-badges" title="' + esc(T('points.formTitle', { n: form.length })) + '">' +
       form.map(function (f) {
         return '<span class="form-badge form-' + f.code.toLowerCase() + '" title="' + f.code + '">' + f.code + '</span>';
       }).join('') + '</span>';
   }
   function countdownPillHTML(m) {
     var cd = Scheduling.scheduleStatus(m);
-    if (cd.state === 'live') return '<span class="countdown-pill"><span class="cd-main">Live now</span></span>';
+    if (cd.state === 'live') return '<span class="countdown-pill"><span class="cd-main">' + T('common.liveNow') + '</span></span>';
     if (cd.state === 'completed') return '';
     var sub = Scheduling.dateOf(m) ? schedWhen(m) : '';
-    return '<span class="countdown-pill"><span class="cd-main">' + esc(cd.label) + '</span>' +
+    return '<span class="countdown-pill"><span class="cd-main">' + esc(countdownText(m)) + '</span>' +
       (sub ? '<span class="cd-sub">' + sub + '</span>' : '') + '</span>';
+  }
+  function stageLabel(s) {
+    var key = { fixtures: 'hub.stageFixtures', group: 'hub.stageGroup', knockouts: 'hub.stageKnockouts', completed: 'hub.stageCompleted' }[s.key];
+    return key ? T(key) : s.label;
+  }
+  function stageDetail(s, matches) {
+    var ms = matches || [];
+    var group = ms.filter(function (m) { return !Hub.isKnockout(m); });
+    var ko = ms.filter(Hub.isKnockout);
+    var groupPlayed = group.filter(function (m) { return m.status === 'completed'; }).length;
+    if (s.key === 'fixtures') return ms.length ? T('common.matchesCount', { n: ms.length }) : T('hub.noFixturesYet');
+    if (s.key === 'group') return group.length ? T('hub.playedCount', { a: groupPlayed, b: group.length }) : '—';
+    if (s.key === 'knockouts') return ko.length ? T('common.matchesCount', { n: ko.length }) : (s.state === 'done' ? '—' : T('hub.toBeAdded'));
+    if (s.key === 'completed' && s.state === 'done') return Hub.championTeamId(ms) ? T('hub.championDecided') : T('hub.allMatchesPlayed');
+    return '—';
   }
   function progressStepperHTML(t, matches) {
     var stages = Hub.progressStages(t, matches);
-    return '<div class="stepper" role="list" aria-label="Tournament progress">' + stages.map(function (s) {
+    return '<div class="stepper" role="list" aria-label="' + esc(T('hub.progress')) + '">' + stages.map(function (s) {
       return '<div class="step ' + s.state + '" role="listitem"><div class="step-dot"></div>' +
-        '<div class="step-label">' + esc(s.label) + '</div><div class="step-detail">' + esc(s.detail) + '</div></div>';
+        '<div class="step-label">' + esc(stageLabel(s)) + '</div><div class="step-detail">' + esc(stageDetail(s, matches)) + '</div></div>';
     }).join('') + '</div>';
   }
   function countdownCardHTML(t, matches) {
     var live = (matches || []).filter(function (m) { return m.status === 'live'; })[0];
     if (live) {
-      return '<div class="hero-card"><h3>Live now</h3><div class="countdown-teams">' +
+      return '<div class="hero-card"><h3>' + T('hub.liveNow') + '</h3><div class="countdown-teams">' +
         '<a href="#/match/' + live.id + '" style="color:#fff">' + esc(matchTitle(t, live)) + '</a></div>' +
-        '<div class="countdown-label">Match in progress</div>' +
-        '<div class="small">' + esc(live.label || 'Live match') + (live.venue ? ' · ' + esc(live.venue) : '') + '</div></div>';
+        '<div class="countdown-label">' + T('hub.matchInProgress') + '</div>' +
+        '<div class="small">' + esc(live.label || T('hub.liveMatch')) + (live.venue ? ' · ' + esc(live.venue) : '') + '</div></div>';
     }
     var next = Hub.nextMatch(matches);
     if (!next) {
-      return '<div class="hero-card"><h3>Next match</h3><div class="countdown-label">No upcoming match</div>' +
-        '<div class="small">Fixtures will appear here with a countdown once scheduled.</div></div>';
+      return '<div class="hero-card"><h3>' + T('hub.nextMatch') + '</h3><div class="countdown-label">' + T('hub.noUpcomingMatch') + '</div>' +
+        '<div class="small">' + T('hub.fixturesWillAppear') + '</div></div>';
     }
     var cd = Hub.countdown(next);
     var boxes = '';
     if (cd.days != null && (cd.hours != null)) {
       boxes = '<div class="countdown-digits">' +
-        '<div class="countdown-box"><div class="countdown-num">' + cd.days + '</div><div class="countdown-unit">Days</div></div>' +
-        '<div class="countdown-box"><div class="countdown-num">' + cd.hours + '</div><div class="countdown-unit">Hrs</div></div>' +
-        '<div class="countdown-box"><div class="countdown-num">' + cd.minutes + '</div><div class="countdown-unit">Min</div></div></div>';
+        '<div class="countdown-box"><div class="countdown-num">' + num(cd.days) + '</div><div class="countdown-unit">' + T('hub.days') + '</div></div>' +
+        '<div class="countdown-box"><div class="countdown-num">' + num(cd.hours) + '</div><div class="countdown-unit">' + T('hub.hrs') + '</div></div>' +
+        '<div class="countdown-box"><div class="countdown-num">' + num(cd.minutes) + '</div><div class="countdown-unit">' + T('hub.min') + '</div></div></div>';
     } else if (cd.days != null) {
-      boxes = '<div class="countdown-digits"><div class="countdown-box"><div class="countdown-num">' + Math.max(cd.days, 0) +
-        '</div><div class="countdown-unit">' + (cd.days === 1 ? 'Day' : 'Days') + '</div></div></div>';
+      boxes = '<div class="countdown-digits"><div class="countdown-box"><div class="countdown-num">' + num(Math.max(cd.days, 0)) +
+        '</div><div class="countdown-unit">' + (cd.days === 1 ? T('hub.day') : T('hub.days')) + '</div></div></div>';
     }
-    return '<div class="hero-card"><h3>Next match</h3>' + boxes +
-      '<div class="countdown-label">' + esc(cd.label) + '</div>' +
+    return '<div class="hero-card"><h3>' + T('hub.nextMatch') + '</h3>' + boxes +
+      '<div class="countdown-label">' + esc(I18n ? I18n.hubCountdownLabel(lang, cd) : cd.label) + '</div>' +
       '<div class="countdown-teams"><a href="#/match/' + next.id + '" style="color:#fff">' + esc(matchTitle(t, next)) + '</a></div>' +
       '<div class="small">' + (next.label ? esc(next.label) + ' · ' : '') + esc(schedLabel(next)) + '</div></div>';
   }
   function hubHeroHTML(opts) {
     return '<section class="hub-hero"><div class="hub-hero-grid">' +
-      '<div><div class="hero-kicker">' + esc(opts.kicker || 'Tournament Hub') + '</div>' +
+      '<div><div class="hero-kicker">' + esc(opts.kicker || T('home.heroKicker')) + '</div>' +
       '<h1>' + esc(opts.title) + '</h1><p class="hero-sub">' + esc(opts.sub || '') + '</p>' +
       (opts.stats ? '<div class="hero-stats">' + opts.stats.map(function (s) {
-        return '<div class="hero-stat"><div class="hero-stat-num">' + esc(String(s[0])) + '</div><div class="hero-stat-label">' + esc(s[1]) + '</div></div>';
+        return '<div class="hero-stat"><div class="hero-stat-num">' + esc(num(s[0])) + '</div><div class="hero-stat-label">' + esc(s[1]) + '</div></div>';
       }).join('') + '</div>' : '') +
       (opts.actions || '') + '</div>' +
-      '<div class="hero-card"><h3>Tournament Progress</h3>' + progressStepperHTML(opts.tournament, opts.matches) + '</div>' +
+      '<div class="hero-card"><h3>' + T('hub.progress') + '</h3>' + progressStepperHTML(opts.tournament, opts.matches) + '</div>' +
       countdownCardHTML(opts.tournament, opts.matches) +
       '</div></section>';
   }
@@ -748,21 +790,22 @@
       return '<div class="team-row">' + teamAvatar(t, teamId, true) +
         '<span class="team-row-name' + (won ? ' bracket-winner' : '') + '">' + esc(teamName(t, teamId)) + '</span></div>';
     }
-    return '<div class="card"><div class="section-head"><h2>Tournament Brackets</h2>' +
-      '<a class="view-all" href="#/tournament/' + t.id + '?tab=fixtures">View all</a></div>' +
+    return '<div class="card"><div class="section-head"><h2>' + T('hub.brackets') + '</h2>' +
+      '<a class="view-all" href="#/tournament/' + t.id + '?tab=fixtures">' + T('common.viewAll') + '</a></div>' +
       '<div class="bracket">' + cols.map(function (col) {
-        return '<div class="bracket-col"><h4>' + esc(col.round) + '</h4>' + col.matches.map(function (m) {
+        var roundKey = { 'Quarter-finals': 'hub.roundQuarter', 'Playoffs': 'hub.roundPlayoffs', 'Semi-finals': 'hub.roundSemi', 'Final': 'hub.roundFinal' }[col.round];
+        return '<div class="bracket-col"><h4>' + esc(roundKey ? T(roundKey) : col.round) + '</h4>' + col.matches.map(function (m) {
           var winnerId = m.result && m.result.type === 'win' ? m.result.winnerTeamId : null;
           return '<div class="bracket-match"><a href="#/match/' + m.id + '" style="color:inherit">' +
             teamRow(m.teamAId, winnerId) + teamRow(m.teamBId, winnerId) + '</a>' +
-            '<div class="bracket-result">' + esc(m.label || col.round) + ' · ' +
-            (m.result ? esc(m.result.text) : esc(m.status)) + '</div></div>';
+            '<div class="bracket-result">' + esc(m.label || (roundKey ? T(roundKey) : col.round)) + ' · ' +
+            (m.result ? esc(m.result.text) : esc(I18n ? I18n.statusLabel(lang, m.status) : m.status)) + '</div></div>';
         }).join('') + '</div>';
       }).join('') + '</div></div>';
   }
   function sectionHeadHTML(title, href, linkLabel) {
     return '<div class="section-head"><h2>' + esc(title) + '</h2>' +
-      (href ? '<a class="view-all" href="' + href + '">' + esc(linkLabel || 'View all') + '</a>' : '') + '</div>';
+      (href ? '<a class="view-all" href="' + href + '">' + esc(linkLabel || T('common.viewAll')) + '</a>' : '') + '</div>';
   }
 
   /* ---------- shared components ---------- */
@@ -772,7 +815,7 @@
     if (m.status === 'live' && score && score.innings.length) {
       var inn = score.innings[score.currentInnings] || score.innings[score.innings.length - 1];
       var s = Scoring.summary(replayInnings(t, m, inn));
-      liveScore[inn.battingTeamId] = s.runs + '/' + s.wickets + ' (' + s.overs + ' ov)';
+      liveScore[inn.battingTeamId] = num(s.runs) + '/' + num(s.wickets) + ' (' + num(s.overs) + ' ' + T('common.ov') + ')';
     }
     function teamRow(teamId) {
       return '<div class="team-row">' + teamAvatar(t, teamId) +
@@ -781,22 +824,22 @@
     }
     var teamsHTML = (m.teamAId || m.teamBId)
       ? teamRow(m.teamAId) + '<div class="vs-badge">VS</div>' + teamRow(m.teamBId)
-      : '<div class="team-row"><span class="team-row-name">' + esc(m.label || 'TBD vs TBD') + '</span></div>';
+      : '<div class="team-row"><span class="team-row-name">' + esc(m.label || T('common.tbd') + ' ' + T('common.vs').toLowerCase() + ' ' + T('common.tbd')) + '</span></div>';
     var resultLine = m.result ? '<div class="match-result-line">' + esc(m.result.text) + '</div>' : '';
     if (m.result && m.result.mom) {
-      resultLine += '<div class="small muted">🏆 MoM: ' + playerAvatarFor(t, m.result.mom.playerId, null, 'sm') + esc(playerName(t, m.result.mom.playerId)) + ' (' + m.result.mom.points + ' pts)</div>';
+      resultLine += '<div class="small muted">🏆 ' + T('common.mom') + ': ' + playerAvatarFor(t, m.result.mom.playerId, null, 'sm') + esc(playerName(t, m.result.mom.playerId)) + ' (' + num(m.result.mom.points) + ' ' + T('common.pts') + ')</div>';
     }
     return '<article class="card match-card"><div class="match-card-top"><div class="match-card-comp">' +
       esc(t.name) + (m.label && m.teamAId ? ' · ' + esc(m.label) : '') +
-      (Storage.isStandalone(m) ? ' <span class="badge badge-standalone">Standalone</span>' : '') + '</div>' +
-      (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</div>' +
+      (Storage.isStandalone(m) ? ' <span class="badge badge-standalone">' + T('common.standalone') + '</span>' : '') + '</div>' +
+      (m.status === 'live' ? '<span class="badge badge-live">● ' + T('common.live') + '</span>' : statusBadge(m.status)) + '</div>' +
       '<a href="#/match/' + m.id + '" style="color:inherit"><div class="match-teams">' + teamsHTML + '</div></a>' +
       '<div class="match-meta">🗓 ' + esc(schedLabel(m)) + '</div>' + resultLine +
-      '<div class="match-card-foot"><a class="btn btn-sm" href="#/match/' + m.id + '">Scorecard</a>' +
+      '<div class="match-card-foot"><a class="btn btn-sm" href="#/match/' + m.id + '">' + T('common.scorecard') + '</a>' +
       (can('match.score', { match: m, tournament: t }) && m.status !== 'completed'
-        ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">Score</a>' : '') +
+        ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">' + T('common.score') + '</a>' : '') +
       (can('match.setup', { match: m, tournament: t }) && m.status === 'upcoming'
-        ? '<a class="btn btn-sm" href="#/match/' + m.id + '/setup">Setup</a>' : '') +
+        ? '<a class="btn btn-sm" href="#/match/' + m.id + '/setup">' + T('common.setup') + '</a>' : '') +
       countdownPillHTML(m) + '</div></article>';
   }
 
@@ -806,37 +849,39 @@
     var done = matches.filter(function (m) { return m.status === 'completed'; }).length;
     var pct = matches.length ? Math.round(done * 100 / matches.length) : 0;
     var myRole = Permissions.tournamentRole(user(), t);
-    var roleBadge = myRole === 'co-owner' ? ' <span class="badge">Co-owner</span>'
-      : (myRole === 'owner' ? ' <span class="badge">Owner (creator)</span>' : '');
+    var roleBadge = myRole === 'co-owner' ? ' <span class="badge">' + T('common.coOwner') + '</span>'
+      : (myRole === 'owner' ? ' <span class="badge">' + T('common.ownerCreator') + '</span>' : '');
     return '<article class="card tournament-card"><div class="row spread"><strong><a href="#/tournament/' + t.id + '">' + esc(t.name) + '</a></strong>' +
       statusBadge(t.status) + '</div>' + roleBadge +
-      '<div class="small muted">' + esc(t.format) + ' · ' + (t.teams || []).length + ' teams · ' + matches.length + ' matches' +
-      (live ? ' · <span style="color:var(--brand);font-weight:700">' + live + ' live</span>' : '') +
+      '<div class="small muted">' + esc(t.format) + ' · ' + T('common.teamsCount', { n: (t.teams || []).length }) + ' · ' + T('common.matchesCount', { n: matches.length }) +
+      (live ? ' · <span style="color:var(--brand);font-weight:700">' + T('common.liveCount', { n: live }) + '</span>' : '') +
       ' · ' + esc(t.visibility) + '</div>' +
       '<div class="progress-track" aria-hidden="true"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-      '<div class="small muted">' + done + '/' + matches.length + ' matches played · ' + fmtDate(t.startDate) + ' → ' + fmtDate(t.endDate) + '</div>' +
-      '<div class="row" style="margin-top:.5rem"><a class="btn btn-sm btn-primary" href="#/tournament/' + t.id + '">Open hub</a>' +
-      '<a class="btn btn-sm" href="#/tournament/' + t.id + '?tab=points">Points table</a></div></article>';
+      '<div class="small muted">' + T('common.matchesPlayed', { done: done, total: matches.length }) + ' · ' + (I18n && t.startDate ? esc(I18n.formatDateLabel(lang, t.startDate)) : fmtDate(t.startDate)) + ' → ' + (I18n && t.endDate ? esc(I18n.formatDateLabel(lang, t.endDate)) : fmtDate(t.endDate)) + '</div>' +
+      '<div class="row" style="margin-top:.5rem"><a class="btn btn-sm btn-primary" href="#/tournament/' + t.id + '">' + T('common.openHub') + '</a>' +
+      '<a class="btn btn-sm" href="#/tournament/' + t.id + '?tab=points">' + T('common.pointsTable') + '</a></div></article>';
   }
 
   function pointsTableHTML(t, limit) {
     var matches = matchesOf(t.id);
     var settings = effSettings(t, null);
     var rows = Points.computePointsTable(t.teams || [], matches, settings);
-    if (!rows.length) return '<div class="empty">No teams yet. Add teams to see the points table.</div>';
+    if (!rows.length) return '<div class="empty">' + T('points.noTeams') + '</div>';
     var shown = limit ? rows.slice(0, limit) : rows;
-    var html = '<div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th class="num">Played</th><th class="num">Won</th>' +
-      '<th class="num">Lost</th><th class="num">T</th><th class="num">NR</th><th class="num">NRR</th><th class="num">Points</th><th>Form</th></tr></thead><tbody>';
+    var html = '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + T('points.team') + '</th><th class="num">' + T('points.played') + '</th><th class="num">' + T('points.won') + '</th>' +
+      '<th class="num">' + T('points.lost') + '</th><th class="num">' + T('points.tied') + '</th><th class="num">' + T('points.nr') + '</th><th class="num">' + T('points.nrr') + '</th><th class="num">' + T('points.points') + '</th><th>' + T('points.form') + '</th></tr></thead><tbody>';
     shown.forEach(function (r) {
-      html += '<tr><td>' + r.position + '</td><td>' + teamAvatar(t, r.teamId, true) + '<strong>' + esc(r.name) + '</strong></td>' +
-        '<td class="num">' + r.P + '</td><td class="num">' + r.W + '</td><td class="num">' + r.L + '</td>' +
-        '<td class="num">' + r.T + '</td><td class="num">' + r.NR + '</td>' +
-        '<td class="num">' + (r.NRR >= 0 ? '+' : '') + r.NRR.toFixed(3) + '</td>' +
-        '<td class="num"><strong>' + r.Pts + '</strong></td><td>' + formBadgesHTML(t, r.teamId) + '</td></tr>';
+      html += '<tr><td>' + num(r.position) + '</td><td>' + teamAvatar(t, r.teamId, true) + '<strong>' + esc(r.name) + '</strong></td>' +
+        '<td class="num">' + num(r.P) + '</td><td class="num">' + num(r.W) + '</td><td class="num">' + num(r.L) + '</td>' +
+        '<td class="num">' + num(r.T) + '</td><td class="num">' + num(r.NR) + '</td>' +
+        '<td class="num">' + num((r.NRR >= 0 ? '+' : '') + r.NRR.toFixed(3)) + '</td>' +
+        '<td class="num"><strong>' + num(r.Pts) + '</strong></td><td>' + formBadgesHTML(t, r.teamId) + '</td></tr>';
     });
-    html += '</tbody></table></div><p class="small muted">Points: win ' + settings.pointsWin + ', tie ' + settings.pointsTie +
-      ', no-result ' + settings.pointsNoResult + (settings.bonusPointEnabled ? ', bonus point on (winner RR ≥ 1.25× loser RR)' : '') +
-      '. Tiebreakers: ' + esc((settings.tiebreakers || []).join(' → ')) + '. All-out innings count the full overs quota for NRR. Form shows the last five results, oldest to newest.</p>';
+    html += '</tbody></table></div><p class="small muted">' + esc(T('points.note', {
+      win: settings.pointsWin, tie: settings.pointsTie, nr: settings.pointsNoResult,
+      bonus: settings.bonusPointEnabled ? T('points.bonusNote') : '',
+      tiebreakers: (settings.tiebreakers || []).join(' → ')
+    })) + '</p>';
     return html;
   }
 
@@ -858,46 +903,46 @@
     var heroMatches = heroTournament.id ? matchesOf(heroTournament.id) : allMatches;
     var completedCount = allMatches.filter(function (m) { return m.status === 'completed'; }).length;
     var html = hubHeroHTML({
-      kicker: 'Tournament Hub',
+      kicker: T('home.heroKicker'),
       title: 'CricMan',
-      sub: 'Cricket tournaments & live ball-by-ball scoring — fixtures, standings, brackets and scorecards in one hub.',
-      stats: [[live.length, 'Live'], [tournaments.length, 'Tournaments'], [completedCount, 'Results']],
-      actions: u ? '<div class="row"><a class="btn btn-primary" href="#/tournament/new">+ New tournament</a>' +
-        '<a class="btn" href="#/match/new-standalone">+ Standalone match</a></div>'
-        : '<div class="row"><a class="btn btn-primary" href="#/login">Sign in to score</a></div>',
+      sub: T('home.heroSub'),
+      stats: [[live.length, T('home.statLive')], [tournaments.length, T('home.statTournaments')], [completedCount, T('home.statResults')]],
+      actions: u ? '<div class="row"><a class="btn btn-primary" href="#/tournament/new">' + T('home.newTournament') + '</a>' +
+        '<a class="btn" href="#/match/new-standalone">' + T('home.standaloneMatch') + '</a></div>'
+        : '<div class="row"><a class="btn btn-primary" href="#/login">' + T('home.signInToScore') + '</a></div>',
       tournament: heroTournament, matches: heroMatches
     });
-    html += '<p class="muted">Watch live matches, browse fixtures and points tables — no account needed. ' +
-      (u ? 'You are logged in as <strong>' + esc(u.displayName) + '</strong>.' : 'Log in to create tournaments and score matches.') + '</p>';
-    html += sectionHeadHTML('🔴 Live now', '#/tournaments', 'All tournaments');
+    html += '<p class="muted">' + T('home.watchNote') +
+      (u ? esc(T('home.loggedInAs', { name: u.displayName })) : T('home.loginToCreate')) + '</p>';
+    html += sectionHeadHTML(T('home.liveNow'), '#/tournaments', T('home.allTournaments'));
     html += live.length ? '<div class="grid grid-2">' + live.map(function (m) { return matchCard(cardT(m), m); }).join('') + '</div>'
-      : '<div class="empty">No live matches right now. When a scorer starts a match, it appears here and updates in real time.</div>';
+      : '<div class="empty">' + T('home.noLive') + '</div>';
     var nextUp = Scheduling.nextUpcoming(allMatches);
     if (nextUp) {
       var ncd = Scheduling.scheduleStatus(nextUp);
-      html += '<div class="card next-up-card"><div class="row spread"><h2>⏰ Next match</h2>' + countdownPillHTML(nextUp) + '</div>' +
+      html += '<div class="card next-up-card"><div class="row spread"><h2>' + T('home.nextMatch') + '</h2>' + countdownPillHTML(nextUp) + '</div>' +
         '<p><strong><a href="#/match/' + nextUp.id + '">' + esc(matchTitle(cardT(nextUp), nextUp)) + '</a></strong>' +
         ' <span class="muted">· ' + esc(cardT(nextUp).name) + (nextUp.label ? ' · ' + esc(nextUp.label) : '') + '</span></p>' +
-        '<p class="small muted">🗓 ' + esc(schedLabel(nextUp)) + ' — ' + esc(ncd.label) + '</p></div>';
+        '<p class="small muted">🗓 ' + esc(schedLabel(nextUp)) + ' — ' + esc(countdownText(nextUp)) + '</p></div>';
     }
     html += '<div class="dashboard-grid"><div>';
-    html += sectionHeadHTML('Upcoming Matches', '#/tournaments', 'View all');
+    html += sectionHeadHTML(T('home.upcomingMatches'), '#/tournaments', T('common.viewAll'));
     html += upcoming.length ? upcoming.map(function (m) { return matchCard(cardT(m), m); }).join('')
-      : '<div class="empty">No upcoming matches scheduled.</div>';
-    html += sectionHeadHTML('Recent results', '#/tournaments', 'View all');
+      : '<div class="empty">' + T('home.noUpcoming') + '</div>';
+    html += sectionHeadHTML(T('home.recentResults'), '#/tournaments', T('common.viewAll'));
     html += recent.length ? recent.map(function (m) { return matchCard(cardT(m), m); }).join('')
-      : '<div class="empty">No completed matches yet.</div>';
+      : '<div class="empty">' + T('home.noCompleted') + '</div>';
     html += '</div><div>';
     if (heroTournament.id && (heroTournament.teams || []).length) {
-      html += '<div class="card">' + sectionHeadHTML('Group Standings', '#/tournament/' + heroTournament.id + '?tab=points', 'View all') +
+      html += '<div class="card">' + sectionHeadHTML(T('home.groupStandings'), '#/tournament/' + heroTournament.id + '?tab=points', T('common.viewAll')) +
         pointsTableHTML(heroTournament, 6) + '</div>';
       html += bracketHTML(heroTournament, heroMatches);
     }
-    html += sectionHeadHTML('Tournaments', '#/tournaments', 'View all');
+    html += sectionHeadHTML(T('home.tournaments'), '#/tournaments', T('common.viewAll'));
     html += ongoing.length ? ongoing.map(tournamentCard).join('')
-      : '<div class="empty"><h3>No tournaments yet</h3><p>This app starts fresh — nothing is here until a tournament is created. ' +
-        (u ? 'Create the first one to get started.</p><p><a class="btn btn-primary" href="#/tournament/new">+ Create tournament</a></p>'
-           : 'Log in as admin to create the first one.</p><p><a class="btn btn-primary" href="#/login">Login</a></p>') + '</div>';
+      : '<div class="empty"><h3>' + T('home.noTournamentsYet') + '</h3><p>' + T('home.noTournamentsBody') +
+        (u ? T('home.createFirst') + '</p><p><a class="btn btn-primary" href="#/tournament/new">' + T('home.createTournament') + '</a></p>'
+           : T('home.loginAsAdmin') + '</p><p><a class="btn btn-primary" href="#/login">' + T('home.login') + '</a></p>') + '</div>';
     html += '</div></div>';
     app.innerHTML = html;
     if (Backend.isServer()) return; // server polling re-renders on remote changes
@@ -914,11 +959,11 @@
   function viewTournaments(app) {
     var u = user();
     var tournaments = Permissions.visibleTournaments(u, Storage.loadTournaments());
-    var html = '<div class="row spread"><h1>Tournaments</h1>' +
-      (can('tournament.create') ? '<a class="btn btn-primary" href="#/tournament/new">+ New tournament</a>' : '') + '</div>';
+    var html = '<div class="row spread"><h1>' + T('tournaments.title') + '</h1>' +
+      (can('tournament.create') ? '<a class="btn btn-primary" href="#/tournament/new">' + T('home.newTournament') + '</a>' : '') + '</div>';
     html += tournaments.length ? '<div class="grid grid-2">' + tournaments.map(tournamentCard).join('') + '</div>'
-      : '<div class="empty"><h3>No tournaments yet</h3><p>' + (u ? 'Create the first one to get started.' : 'Log in as admin to create the first one.') + '</p>' +
-        (u ? '<p><a class="btn btn-primary" href="#/tournament/new">+ Create tournament</a></p>' : '<p><a class="btn btn-primary" href="#/login">Login</a></p>') + '</div>';
+      : '<div class="empty"><h3>' + T('home.noTournamentsYet') + '</h3><p>' + (u ? T('home.createFirst') : T('home.loginAsAdmin')) + '</p>' +
+        (u ? '<p><a class="btn btn-primary" href="#/tournament/new">' + T('home.createTournament') + '</a></p>' : '<p><a class="btn btn-primary" href="#/login">' + T('home.login') + '</a></p>') + '</div>';
     app.innerHTML = html;
   }
 
@@ -1623,17 +1668,17 @@
     }
     var matches = matchesOf(t.id);
     var settings = effSettings(t, null);
-    var tabs = [['overview', 'Overview'], ['fixtures', 'Fixtures'], ['points', 'Points Table'],
-      ['stats', 'Stats'], ['teams', 'Teams & Players'], ['settings', 'Settings'], ['assignments', 'Assignments']];
+    var tabs = [['overview', T('tabs.overview')], ['fixtures', T('tabs.fixtures')], ['points', T('tabs.points')],
+      ['stats', T('tabs.stats')], ['teams', T('tabs.teams')], ['settings', T('tabs.settings')], ['assignments', T('tabs.assignments')]];
     var liveCount = matches.filter(function (m) { return m.status === 'live'; }).length;
     var playedCount = matches.filter(function (m) { return m.status === 'completed'; }).length;
     var html = hubHeroHTML({
-      kicker: 'Tournament Hub',
+      kicker: T('home.heroKicker'),
       title: t.name,
       sub: t.format + ' · ' + settings.oversPerInnings + ' overs · squad ' + settings.squadSize + ' · ' +
         settings.ballType + ' ball · ' + t.visibility + ' · Your role: ' + Permissions.roleLabel(user(), t) +
         ' · Owner: ' + userName(t.ownerId),
-      stats: [[(t.teams || []).length, 'Teams'], [playedCount + '/' + matches.length, 'Played'], [liveCount, 'Live']],
+      stats: [[(t.teams || []).length, T('hub.teams')], [playedCount + '/' + matches.length, T('hub.played')], [liveCount, T('home.statLive')]],
       tournament: t, matches: matches
     }) +
       '<div class="row spread"><span>' + statusBadge(t.status) + '</span>' +
@@ -1645,7 +1690,7 @@
     app.innerHTML = html;
     var body = $('#tab-body');
     if (tab === 'fixtures') return tabFixtures(body, t, matches);
-    if (tab === 'points') { body.innerHTML = '<div class="card"><h2>Points table</h2>' + pointsTableHTML(t) + '</div>'; return; }
+    if (tab === 'points') { body.innerHTML = '<div class="card"><h2>' + T('common.pointsTable') + '</h2>' + pointsTableHTML(t) + '</div>'; return; }
     if (tab === 'stats') return tabStats(body, t);
     if (tab === 'teams') return tabTeams(body, t);
     if (tab === 'settings') return tabTournamentSettings(body, t);
@@ -3094,9 +3139,9 @@
       html += Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
     }
     // Batting
-    html += '<h3>Batting</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>Dismissal</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody>';
+    html += '<h3>' + T('match.batting') + '</h3><div class="table-wrap"><table><thead><tr><th>' + T('match.batter') + '</th><th>' + T('match.dismissal') + '</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead><tbody>';
     var batCard = Scoring.battingCard(state);
-    if (!batCard.length) html += '<tr><td colspan="7" class="muted">No batters yet.</td></tr>';
+    if (!batCard.length) html += '<tr><td colspan="7" class="muted">' + T('match.noBattersYet') + '</td></tr>';
     batCard.forEach(function (b) {
       html += '<tr' + (b.isStriker ? ' class="striker-row"' : '') + '><td>' + playerAvatarHTML(b.name, batColor, 'sm') + esc(b.name) + (b.isStriker ? ' *' : '') + '</td>' +
         '<td class="small">' + esc(b.dismissal) + '</td><td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.balls + '</td>' +
@@ -3106,11 +3151,11 @@
     var yetToBat = (innMeta.battingOrder || []).filter(function (pid) {
       return !batCard.some(function (b) { return b.playerId === pid; });
     });
-    if (yetToBat.length) html += '<p class="small muted">Yet to bat: ' + yetToBat.map(function (pid) { return playerAvatarHTML(playerName(t, pid), batColor, 'sm') + esc(playerName(t, pid)); }).join(', ') + '</p>';
+    if (yetToBat.length) html += '<p class="small muted">' + T('match.yetToBat') + ': ' + yetToBat.map(function (pid) { return playerAvatarHTML(playerName(t, pid), batColor, 'sm') + esc(playerName(t, pid)); }).join(', ') + '</p>';
     // Bowling
-    html += '<h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead><tbody>';
+    html += '<h3>' + T('match.bowling') + '</h3><div class="table-wrap"><table><thead><tr><th>' + T('match.bowler') + '</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead><tbody>';
     var bowlCard = Scoring.bowlingCard(state);
-    if (!bowlCard.length) html += '<tr><td colspan="6" class="muted">No bowling yet.</td></tr>';
+    if (!bowlCard.length) html += '<tr><td colspan="6" class="muted">' + T('match.noBowlingYet') + '</td></tr>';
     bowlCard.forEach(function (b) {
       html += '<tr><td>' + playerAvatarHTML(b.name, bowlColor, 'sm') + esc(b.name) + '</td><td class="num">' + b.overs + '</td><td class="num">' + b.maidens + '</td>' +
         '<td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wickets + '</strong></td><td class="num">' + b.economy.toFixed(2) + '</td></tr>';
@@ -3118,33 +3163,33 @@
     html += '</tbody></table></div>';
     // Extras + FoW
     var ex = s.extras;
-    html += '<p class="small"><strong>Extras:</strong> ' + ex.total + ' (w ' + ex.wides.runs + ', nb ' + ex.noballs.runs +
+    html += '<p class="small"><strong>' + T('match.extras') + ':</strong> ' + num(ex.total) + ' (w ' + ex.wides.runs + ', nb ' + ex.noballs.runs +
       ', b ' + ex.byes.runs + ', lb ' + ex.legbyes.runs + (ex.overthrows.runs ? ', overthrow runs ' + ex.overthrows.runs + ' in batter runs' : '') + ')</p>';
     if (s.fallOfWickets.length) {
-      html += '<p class="small"><strong>Fall of wickets:</strong> ' + s.fallOfWickets.map(function (f) {
+      html += '<p class="small"><strong>' + T('match.fallOfWickets') + ':</strong> ' + s.fallOfWickets.map(function (f) {
         return f.wicket + '-' + f.score + ' (' + esc(playerName(t, f.playerId)) + ', ' + f.overs + ' ov)';
       }).join(' · ') + '</p>';
     }
     if (typeof Partnerships !== 'undefined') {
       var pshipHTML = Partnerships.partnershipsHTML(state, state.config.playerNames || {});
-      if (pshipHTML) html += '<h3>Partnerships</h3>' + pshipHTML;
+      if (pshipHTML) html += '<h3>' + T('match.partnerships') + '</h3>' + pshipHTML;
     }
     if (typeof Milestones !== 'undefined') {
       var msHTML = Milestones.milestonesHTML(state, state.config.playerNames || {}, { teamName: batTeam });
-      if (msHTML) html += '<h3>Milestones</h3>' + msHTML;
+      if (msHTML) html += '<h3>' + T('match.milestones') + '</h3>' + msHTML;
     }
-    html += '<h3>Ball by ball</h3>' + overHistoryHTML(state);
+    html += '<h3>' + T('match.ballByBall') + '</h3>' + overHistoryHTML(state);
     if (typeof Commentary !== 'undefined') {
       var commHTML = Commentary.commentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam });
-      if (commHTML) html += '<h3>Commentary</h3>' + commHTML;
+      if (commHTML) html += '<h3>' + T('match.commentary') + '</h3>' + commHTML;
     }
     if (typeof ShotDirection !== 'undefined') {
       var sdHTML = ShotDirection.shotDirectionHTML(state, state.config.playerNames || {});
-      if (sdHTML) html += '<h3>Shot directions</h3>' + sdHTML;
+      if (sdHTML) html += '<h3>' + T('match.shotDirections') + '</h3>' + sdHTML;
     }
     if (typeof WagonWheel !== 'undefined') {
       var wwHTML = WagonWheel.wagonWheelHTML(state, state.config.playerNames || {});
-      if (wwHTML) html += '<h3>Wagon wheels</h3>' + wwHTML;
+      if (wwHTML) html += '<h3>' + T('match.wagonWheels') + '</h3>' + wwHTML;
     }
     html += '</div>';
     return html;
@@ -3357,10 +3402,10 @@
     var redoN = Storage.redoCount(matchId);
     var undo = events
       ? '<button class="btn" type="button" id="btn-undo">↩ ' +
-        (total ? (labelPrefix || 'Undo last ball') + ' (' + total + ' ball' + (total === 1 ? '' : 's') + ' scored)'
-               : 'Undo swap (0 balls scored)') + '</button>'
-      : '<button class="btn" type="button" id="btn-undo" disabled>↩ Undo (no balls yet)</button>';
-    var redo = '<button class="btn" type="button" id="btn-redo"' + (redoN ? '' : ' disabled') + '>↪ Redo (' + redoN + ')</button>';
+        (total ? (labelPrefix || T('match.undoLastBall')) + ' (' + (total === 1 ? T('match.ballScored') : T('match.ballsScored', { n: total })) + ')'
+               : T('match.undoSwap')) + '</button>'
+      : '<button class="btn" type="button" id="btn-undo" disabled>↩ ' + T('match.undoNoBalls') + '</button>';
+    var redo = '<button class="btn" type="button" id="btn-redo"' + (redoN ? '' : ' disabled') + '>↪ ' + T('match.redo') + ' (' + num(redoN) + ')</button>';
     return undo + redo;
   }
 
@@ -3420,23 +3465,23 @@
     var batTeamName = teamName(t, innMeta.battingTeamId);
 
     var html = '<div class="' + ScorerPad.viewClass(padMode) + '">' +
-      '<p class="small"><a href="#/match/' + m.id + '">← Public scorecard</a> · ' + esc(t.name) + '</p>' +
-      '<div class="row spread"><h1>Scoring · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● LIVE</span></div>' +
+      '<p class="small"><a href="#/match/' + m.id + '">← ' + T('match.publicScorecard') + '</a> · ' + esc(t.name) + '</p>' +
+      '<div class="row spread"><h1>' + T('match.scoring') + ' · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● ' + T('common.live') + '</span></div>' +
       (can('score.reset', { match: m, tournament: t }) ? '<div class="row no-print" style="margin-bottom:.6rem"><button class="btn btn-sm" id="btn-reset-score-scoring">Reset score (start over)</button></div>' : '') +
-      '<div class="card innings-card" style="border-top:4px solid ' + teamColor(t, innMeta.battingTeamId) + '">' + teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeamName) + ' ' + s.runs + '/' + s.wickets + '</span> <span class="score-sub">(' + s.overs + ' ov)</span>' +
+      '<div class="card innings-card" style="border-top:4px solid ' + teamColor(t, innMeta.battingTeamId) + '">' + teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeamName) + ' ' + num(s.runs) + '/' + num(s.wickets) + '</span> <span class="score-sub">(' + num(s.overs) + ' ' + T('common.ov') + ')</span>' +
       (s.freeHitNext && !s.inningsEnded ? ' <span class="badge badge-freehit">FREE HIT</span>' : '') +
-      '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
-      (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' · RRR ' + s.rrr.toFixed(2) : '') : '') +
-      ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ')</div>' +
+      '<div class="score-sub">CRR ' + num(s.crr.toFixed(2)) +
+      (s.target != null ? ' · ' + T('match.target') + ' ' + num(s.target) + (s.rrr != null && !s.inningsEnded ? ' · ' + T('match.needOff', { runs: s.runsNeeded, balls: s.ballsRemaining }) + ' · RRR ' + num(s.rrr.toFixed(2)) : '') : '') +
+      ' · ' + T('match.partnership') + ' ' + num(s.partnership.runs) + ' (' + num(s.partnership.balls) + ')</div>' +
       '<div class="small muted" style="margin-top:.4rem">' +
       (state.strikerId ? '🏏 ' + playerAvatarFor(t, state.strikerId, null, 'sm') + '<strong>' + esc(playerName(t, state.strikerId)) + '</strong> *' : '🏏 —') +
       ' · ' + (state.nonStrikerId ? playerAvatarFor(t, state.nonStrikerId, null, 'sm') + esc(playerName(t, state.nonStrikerId)) : '—') +
-      ' · 🎳 ' + (state.bowlerId ? playerAvatarFor(t, state.bowlerId, null, 'sm') + esc(playerName(t, state.bowlerId)) : 'choose bowler') +
-      '<br>Last updated by ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) + '</div>' +
+      ' · 🎳 ' + (state.bowlerId ? playerAvatarFor(t, state.bowlerId, null, 'sm') + esc(playerName(t, state.bowlerId)) : T('match.chooseBowler')) +
+      '<br>' + T('match.lastUpdatedBy') + ' ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) + '</div>' +
       '<div class="ball-chips" style="margin-top:.5rem">' +
       (state.currentOver.descriptions.length ? state.currentOver.descriptions.map(function (d) {
         return '<span class="ball-chip' + (d.indexOf('W') === 0 ? ' wicket' : (d === '4' || d === '6' ? ' boundary' : '')) + '">' + esc(d) + '</span>';
-      }).join('') : '<span class="small muted">This over: —</span>') + '</div>' +
+      }).join('') : '<span class="small muted">' + T('match.thisOver') + ': —</span>') + '</div>' +
       (typeof ShotDirection !== 'undefined' && ShotDirection.lastShot(state)
         ? '<div class="small muted" style="margin-top:.4rem">Last shot: ' + esc(ShotDirection.lastShot(state).description) +
           ' · ' + esc(ShotDirection.lastShot(state).label) + ' — ' + esc(playerName(t, ShotDirection.lastShot(state).playerId)) + '</div>'
@@ -3452,7 +3497,7 @@
       // the crease (incl. while choosing the next bowler); hidden while
       // a new-batter pick is pending or the innings has ended.
       (!s.inningsEnded && state.strikerId && state.nonStrikerId && !state.pendingBatterEnd
-        ? '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-swap">⇄ Swap batters</button>' +
+        ? '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-swap">⇄ ' + T('match.swapBatters') + '</button>' +
           '<span class="small muted">' + esc(playerName(t, state.nonStrikerId)) + ' would face the next ball</span></div>'
         : '') + '</div>';
 
@@ -3493,8 +3538,8 @@
       }
     } else if (state.pendingBatterEnd) {
       var avail = Scoring.getAvailableBatters(state);
-      html += '<div class="card"><h2>New batter</h2><p class="muted">Wicket/retirement — choose who comes in at the ' + esc(state.pendingBatterEnd) + ' end:</p>' +
-        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) + '</div><div class="row pick-row">' +
+      html += '<div class="card"><h2>' + T('match.newBatter') + '</h2><p class="muted">Wicket/retirement — choose who comes in at the ' + esc(state.pendingBatterEnd) + ' end:</p>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode, I18n ? I18n.padLabels(lang) : null) + '</div><div class="row pick-row">' +
         (avail.length ? avail.map(function (pid) {
           var b = state.batting[pid];
           return '<button class="' + ScorerPad.pickButtonClass(padMode) + '" type="button" data-pick-batter="' + pid + '">' + esc(playerName(t, pid)) + (b && b.retiredHurt ? ' (retired hurt — returning)' : '') + '</button>';
@@ -3502,8 +3547,8 @@
         '<div class="row" style="margin-top:.7rem">' + undoRedoHTML(score, m.id) + '</div></div>';
     } else if (state.pendingBowler) {
       var elig = Scoring.getEligibleBowlers(state, innMeta.bowlingXI);
-      html += '<div class="card"><h2>Next bowler</h2><p class="muted">Over complete. Any player in the XI can bowl — including the wicket-keeper. Only bowlers who bowled the previous over or hit the max-overs limit are disabled.</p>' +
-        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) + '</div><div class="row pick-row">' +
+      html += '<div class="card"><h2>' + T('match.nextBowler') + '</h2><p class="muted">Over complete. Any player in the XI can bowl — including the wicket-keeper. Only bowlers who bowled the previous over or hit the max-overs limit are disabled.</p>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode, I18n ? I18n.padLabels(lang) : null) + '</div><div class="row pick-row">' +
         elig.map(function (e) {
           var role = playerRole(t, e.playerId);
           return '<button class="' + ScorerPad.pickButtonClass(padMode) + '" type="button" data-pick-bowler="' + e.playerId + '"' + (e.eligible ? '' : ' disabled title="' + esc(e.reason) + '"') + '>' +
@@ -3512,22 +3557,22 @@
         }).join('') + '</div>' +
         '<div class="row" style="margin-top:.7rem">' + undoRedoHTML(score, m.id) + '</div></div>';
     } else {
-      html += '<div class="card ball-card"><h2 style="margin-top:0">Ball</h2>' +
-        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode) +
+      html += '<div class="card ball-card"><h2 style="margin-top:0">' + T('match.ball') + '</h2>' +
+        '<div class="row" style="margin-bottom:.6rem">' + ScorerPad.toggleHTML(padMode, I18n ? I18n.padLabels(lang) : null) +
         '<button class="btn btn-sm" type="button" id="btn-shotdir-toggle" aria-pressed="' +
-        (scoringSession.shotPrompt ? 'true' : 'false') + '">Shot direction: ' + (scoringSession.shotPrompt ? 'On' : 'Off') + '</button>' +
+        (scoringSession.shotPrompt ? 'true' : 'false') + '">' + T('match.shotDirection') + ': ' + (scoringSession.shotPrompt ? T('match.on') : T('match.off')) + '</button>' +
         '<span class="small muted">' + (ScorerPad.isBig(padMode)
           ? 'Big buttons on — the pad stays in thumb reach and each tap ticks. After a scoring shot, tap where it went (optional).'
           : 'After a scoring shot, tap where it went (optional — Skip is always there). Big buttons make one-handed phone scoring easier.') + '</span></div>' +
-        ScorerPad.padHTML(settings, padMode) +
+        ScorerPad.padHTML(settings, padMode, I18n ? I18n.padLabels(lang) : null) +
         '<div class="row" style="margin-top:.8rem">' + undoRedoHTML(score, m.id) +
-        '<button class="btn" type="button" id="btn-end-innings">End innings</button>' +
-        '<button class="btn btn-danger" type="button" id="btn-nr">No result</button></div></div>';
+        '<button class="btn" type="button" id="btn-end-innings">' + T('match.endInnings') + '</button>' +
+        '<button class="btn btn-danger" type="button" id="btn-nr">' + T('match.noResult') + '</button></div></div>';
     }
 
     var scoringShareInfo = matchShareInfo(t, m, score);
     if (scoringShareInfo) html += Share.shareStripHTML(scoringShareInfo);
-    html += '<h2>Scorecard</h2>' + inningsScorecardHTML(t, m, innMeta, state, { hideLatest: true });
+    html += '<h2>' + T('common.scorecard') + '</h2>' + inningsScorecardHTML(t, m, innMeta, state, { hideLatest: true });
     for (var pi = score.currentInnings - 1; pi >= 0; pi--) {
       html += '<h2>' + esc(inningsTitle(t, score.innings[pi], pi)) + '</h2>' +
         inningsScorecardHTML(t, m, score.innings[pi], replayInnings(t, m, score.innings[pi]));

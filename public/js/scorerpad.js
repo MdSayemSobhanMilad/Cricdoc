@@ -82,17 +82,21 @@
   // The run buttons, in tap order. Identical in both modes; the
   // boundary values come from settings so short-pitch variants
   // (e.g. 4 = 4, 6 = 6 by default) keep their own numbers.
-  function runButtons(settings) {
+  // Optional `labels` (from I18n.padLabels) localize the spoken
+  // labels; the visible numerals and data-runs hooks never change.
+  function runButtons(settings, labels) {
     var s = settings || {};
+    var L = labels || {};
     var four = Number(s.boundaryFourRuns) > 0 ? Number(s.boundaryFourRuns) : 4;
     var six = Number(s.boundarySixRuns) > 0 ? Number(s.boundarySixRuns) : 6;
+    function runAria(n) { return typeof L.runAria === 'function' ? L.runAria(n) : n + (n === 1 ? ' run' : ' runs'); }
     return [
-      { runs: 0, label: '0', aria: 'Dot ball, no run', boundary: false },
-      { runs: 1, label: '1', aria: '1 run', boundary: false },
-      { runs: 2, label: '2', aria: '2 runs', boundary: false },
-      { runs: 3, label: '3', aria: '3 runs', boundary: false },
-      { runs: four, label: String(four), aria: four + ' runs, boundary four', boundary: true },
-      { runs: six, label: String(six), aria: six + ' runs, boundary six', boundary: true }
+      { runs: 0, label: '0', aria: L.dotAria || 'Dot ball, no run', boundary: false },
+      { runs: 1, label: '1', aria: runAria(1), boundary: false },
+      { runs: 2, label: '2', aria: runAria(2), boundary: false },
+      { runs: 3, label: '3', aria: runAria(3), boundary: false },
+      { runs: four, label: String(four), aria: typeof L.boundaryFourAria === 'function' ? L.boundaryFourAria(four) : four + ' runs, boundary four', boundary: true },
+      { runs: six, label: String(six), aria: typeof L.boundarySixAria === 'function' ? L.boundarySixAria(six) : six + ' runs, boundary six', boundary: true }
     ];
   }
 
@@ -103,35 +107,41 @@
     { type: 'legbye', label: 'Leg-bye', aria: 'Leg-bye runs', setting: 'legByes' },
     { type: 'overthrow', label: 'Overthrow', aria: 'Overthrow runs', setting: 'overthrows' }
   ];
-  function extraButtons(settings) {
+  function extraButtons(settings, labels) {
     var ex = (settings && settings.extrasEnabled) || {};
+    var loc = (labels && labels.extras) || {};
     return EXTRAS.filter(function (e) { return !e.setting || ex[e.setting]; })
-      .map(function (e) { return { type: e.type, label: e.label, aria: e.aria }; });
+      .map(function (e) {
+        var o = loc[e.type] || {};
+        return { type: e.type, label: o.label || e.label, aria: o.aria || e.aria };
+      });
   }
 
   // The whole ball-entry pad. Buttons carry the same data-runs /
   // data-extra / #btn-wicket hooks the scoring page already wires,
   // so big mode records balls through the identical save path.
-  function padHTML(settings, mode) {
+  function padHTML(settings, mode, labels) {
     var big = isBig(mode);
-    var runs = runButtons(settings).map(function (b) {
+    var L = labels || {};
+    var runs = runButtons(settings, labels).map(function (b) {
       return '<button class="score-btn' + (b.boundary ? ' boundary' : '') + '" type="button" data-runs="' + b.runs +
         '" aria-label="' + esc(b.aria) + '">' + esc(b.label) + '</button>';
     }).join('');
-    var extras = extraButtons(settings).map(function (e) {
+    var extras = extraButtons(settings, labels).map(function (e) {
       return '<button class="extra-btn" type="button" data-extra="' + e.type + '" aria-label="' + esc(e.aria) + '">' + esc(e.label) + '</button>';
     }).join('');
-    return '<div class="score-pad' + (big ? ' score-pad-big' : '') + '" role="group" aria-label="Runs off the bat">' + runs + '</div>' +
-      '<div class="extra-pad' + (big ? ' extra-pad-big' : '') + '" role="group" aria-label="Extras">' + extras + '</div>' +
-      '<button class="score-btn wicket-btn' + (big ? ' wicket-btn-big' : '') + '" type="button" id="btn-wicket" aria-label="Wicket — open dismissal options">WICKET</button>';
+    return '<div class="score-pad' + (big ? ' score-pad-big' : '') + '" role="group" aria-label="' + esc(L.runsGroup || 'Runs off the bat') + '">' + runs + '</div>' +
+      '<div class="extra-pad' + (big ? ' extra-pad-big' : '') + '" role="group" aria-label="' + esc(L.extrasGroup || 'Extras') + '">' + extras + '</div>' +
+      '<button class="score-btn wicket-btn' + (big ? ' wicket-btn-big' : '') + '" type="button" id="btn-wicket" aria-label="' + esc(L.wicketAria || 'Wicket — open dismissal options') + '">' + esc(L.wicket || 'WICKET') + '</button>';
   }
 
   // The mode switch shown on the Ball card (and on the pick cards,
   // so a scorer can enlarge the picks before choosing).
-  function toggleHTML(mode) {
+  function toggleHTML(mode, labels) {
     var big = isBig(mode);
+    var L = labels || {};
     return '<button class="btn btn-sm pad-toggle' + (big ? ' pad-toggle-on' : '') + '" type="button" id="btn-pad-toggle" aria-pressed="' +
-      (big ? 'true' : 'false') + '" title="' + esc(describe(mode)) + '">🔘 Big buttons: ' + (big ? 'On' : 'Off') + '</button>';
+      (big ? 'true' : 'false') + '" title="' + esc(describe(mode)) + '">🔘 ' + esc(L.bigButtons || 'Big buttons') + ': ' + (big ? esc(L.on || 'On') : esc(L.off || 'Off')) + '</button>';
   }
 
   // Class hooks the scoring view puts on its wrapper so CSS can

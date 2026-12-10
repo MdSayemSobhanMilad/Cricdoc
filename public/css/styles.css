@@ -568,3 +568,11 @@ th, td { padding: .45rem .5rem; }
   .commentary-line { break-inside: avoid; }
   .pad-big .ball-card { position: static; box-shadow: none; }
 }
+
+/* Bangla language toggle (v9.23.0): header switch names the other
+   language; Bengali text gets a slightly taller line-height for
+   its conjuncts. Colours come from the header tokens only. */
+.btn-lang { background: var(--header-chip); color: var(--header-text); }
+.btn-lang:hover { background: var(--header-btn-hover); }
+html[lang="bn"] body { line-height: 1.6; }
+html[lang="bn"] .hero-stat-label, html[lang="bn"] .countdown-unit { letter-spacing: 0; text-transform: none; }

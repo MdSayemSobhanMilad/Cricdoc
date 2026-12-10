@@ -246,7 +246,7 @@ test('UI wiring: load order, scorecard hook, token-only styling', () => {
   const css = fs.readFileSync(path.join(root, 'public/css/styles.css'), 'utf8');
   const ww = fs.readFileSync(path.join(root, 'public/js/wagonwheel.js'), 'utf8');
   ok(app.includes('WagonWheel.wagonWheelHTML'), 'scorecard renders wagon wheels');
-  ok(app.includes("'<h3>Wagon wheels</h3>'"), 'wagon wheels section heading');
+  ok(app.includes("'<h3>' + T('match.wagonWheels') + '</h3>'"), 'wagon wheels section heading (localized since v9.23.0)');
   const sdAt = index.indexOf('js/shotdirection.js'), wwAt = index.indexOf('js/wagonwheel.js'), appAt = index.indexOf('js/app.js');
   ok(sdAt !== -1 && wwAt > sdAt && appAt > wwAt, 'wagonwheel.js loads after shotdirection.js, before app.js');
   ['.wagon-grid', '.wagon-card', '.wagon-boundary', '.wagon-shot-six', '.wagon-shot-four', '.wagon-zone-label']

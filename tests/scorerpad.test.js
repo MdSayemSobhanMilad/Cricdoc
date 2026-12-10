@@ -164,8 +164,8 @@ test('UI wiring: script order, scoring hooks, big styles, body class lifecycle',
   ok(appJs.includes('window.ScorerPad'), 'app binds ScorerPad');
   ok(appJs.includes('ScorerPad.loadMode(padStorage())'), 'session loads the device preference');
   ok(appJs.includes('ScorerPad.saveMode(padStorage(), ScorerPad.nextMode('), 'toggle persists the next mode');
-  ok(appJs.includes('ScorerPad.padHTML(settings, padMode)'), 'ball card renders through the module');
-  ok(appJs.includes('ScorerPad.toggleHTML(padMode)'), 'toggle rendered');
+  ok(appJs.includes('ScorerPad.padHTML(settings, padMode, I18n ? I18n.padLabels(lang) : null)'), 'ball card renders through the module');
+  ok(appJs.includes('ScorerPad.toggleHTML(padMode, I18n ? I18n.padLabels(lang) : null)'), 'toggle rendered');
   ok(appJs.includes('ScorerPad.pickButtonClass(padMode)'), 'pick buttons enlarge');
   ok(appJs.includes("padHaptic('wicket')") && appJs.includes('navigator.vibrate'), 'haptics wired with a guard');
   ok(appJs.includes("document.body.classList.remove('pad-big-active')"), 'render clears the modal big class');

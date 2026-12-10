@@ -1,0 +1,697 @@
+/*
+ * i18n.js — Bangla (বাংলা) / English language toggle (FR-UI-11…13).
+ *
+ * Pure module (no DOM except injected storage): loadable in the
+ * browser (window.I18n) and in Node (module.exports).
+ *
+ * CricMan's main UI strings live here in two complete dictionaries:
+ * English (the original wording) and Bangla. The chosen language is
+ * a per-device preference (localStorage), never match data: two
+ * phones can watch the same match in different languages, and
+ * switching language never changes a ball, a permission, or any
+ * stored record. User-entered names (teams, players, tournaments,
+ * venues) are never translated — only CricMan's own labels are.
+ *
+ * In Bangla mode, counts and score figures render with Bengali
+ * digits (০১২৩৪৫৬৭৮৯) and dates use Bengali weekday/month names.
+ * Any key missing from Bangla falls back to English, and any key
+ * missing everywhere renders as the key itself, so a new label can
+ * never blank out the UI.
+ */
+(function (global) {
+  'use strict';
+
+  var STORAGE_KEY = 'cricman_lang';
+  var LANGS = ['en', 'bn'];
+  var DEFAULT_LANG = 'en';
+
+  var STRINGS = {
+    en: {
+      'nav.main': 'Main',
+      'nav.home': 'Home',
+      'nav.tournaments': 'Tournaments',
+      'nav.players': 'Players',
+      'nav.headtohead': 'Head-to-Head',
+      'nav.records': 'Records',
+      'nav.dashboard': 'Dashboard',
+      'nav.newTournament': '+ Tournament',
+      'nav.users': 'Users',
+      'nav.settings': 'Settings',
+      'nav.activity': 'Activity',
+      'nav.data': 'Data',
+      'nav.admin': 'Admin',
+      'nav.logout': 'Logout',
+      'nav.login': 'Login',
+      'nav.switchTo': 'বাংলা',
+      'nav.switchLabel': 'Switch language to Bangla',
+      'nav.loggedOut': 'Logged out.',
+      'app.title': 'CricMan — Cricket Tournament & Live Scoring',
+      'app.modeLocal': 'Local (this device)',
+      'app.footerServer': 'Server mode — data is saved on the server (MySQL database) and shared by every device. Public visitors can watch live and completed matches without an account.',
+      'app.footerUnsetup': 'Server database detected but not set up yet — see the setup instructions above.',
+      'app.footerLocal': 'Local mode — data is stored in this browser only (localStorage). Use Export/Import to back up or move devices. Public visitors can watch live and completed matches without an account.',
+      'common.viewAll': 'View all',
+      'common.openHub': 'Open hub',
+      'common.pointsTable': 'Points table',
+      'common.scorecard': 'Scorecard',
+      'common.score': 'Score',
+      'common.setup': 'Setup',
+      'common.live': 'LIVE',
+      'common.liveNow': 'Live now',
+      'common.completed': 'completed',
+      'common.upcoming': 'upcoming',
+      'common.ongoing': 'ongoing',
+      'common.draft': 'draft',
+      'common.archived': 'archived',
+      'common.tbd': 'TBD',
+      'common.unknownTeam': 'Unknown team',
+      'common.vs': 'VS',
+      'common.mom': 'MoM',
+      'common.pts': 'pts',
+      'common.standalone': 'Standalone',
+      'common.standaloneMatch': 'Standalone match',
+      'common.owner': 'Owner',
+      'common.ownerCreator': 'Owner (creator)',
+      'common.coOwner': 'Co-owner',
+      'common.teamsCount': '{n} teams',
+      'common.matchesCount': '{n} matches',
+      'common.liveCount': '{n} live',
+      'common.matchesPlayed': '{done}/{total} matches played',
+      'common.dateTbc': 'Date TBC',
+      'common.timeTbc': 'Time TBC',
+      'common.dateToConfirm': 'Date to be confirmed',
+      'common.today': 'Today',
+      'common.tomorrow': 'Tomorrow',
+      'common.yesterday': 'Yesterday',
+      'common.inDays': 'in {n} days',
+      'common.daysAgo': '{n} days ago',
+      'common.ov': 'ov',
+      'home.heroKicker': 'Tournament Hub',
+      'home.heroSub': 'Cricket tournaments & live ball-by-ball scoring — fixtures, standings, brackets and scorecards in one hub.',
+      'home.statLive': 'Live',
+      'home.statTournaments': 'Tournaments',
+      'home.statResults': 'Results',
+      'home.signInToScore': 'Sign in to score',
+      'home.newTournament': '+ New tournament',
+      'home.standaloneMatch': '+ Standalone match',
+      'home.watchNote': 'Watch live matches, browse fixtures and points tables — no account needed. ',
+      'home.loggedInAs': 'You are logged in as {name}.',
+      'home.loginToCreate': 'Log in to create tournaments and score matches.',
+      'home.liveNow': '🔴 Live now',
+      'home.allTournaments': 'All tournaments',
+      'home.noLive': 'No live matches right now. When a scorer starts a match, it appears here and updates in real time.',
+      'home.nextMatch': '⏰ Next match',
+      'home.upcomingMatches': 'Upcoming Matches',
+      'home.recentResults': 'Recent results',
+      'home.groupStandings': 'Group Standings',
+      'home.tournaments': 'Tournaments',
+      'home.noUpcoming': 'No upcoming matches scheduled.',
+      'home.noCompleted': 'No completed matches yet.',
+      'home.noTournamentsYet': 'No tournaments yet',
+      'home.noTournamentsBody': 'This app starts fresh — nothing is here until a tournament is created. ',
+      'home.createFirst': 'Create the first one to get started.',
+      'home.loginAsAdmin': 'Log in as admin to create the first one.',
+      'home.createTournament': '+ Create tournament',
+      'home.login': 'Login',
+      'tournaments.title': 'Tournaments',
+      'hub.progress': 'Tournament Progress',
+      'hub.nextMatch': 'Next match',
+      'hub.liveNow': 'Live now',
+      'hub.matchInProgress': 'Match in progress',
+      'hub.liveMatch': 'Live match',
+      'hub.noUpcomingMatch': 'No upcoming match',
+      'hub.fixturesWillAppear': 'Fixtures will appear here with a countdown once scheduled.',
+      'hub.days': 'Days',
+      'hub.hrs': 'Hrs',
+      'hub.min': 'Min',
+      'hub.day': 'Day',
+      'hub.brackets': 'Tournament Brackets',
+      'hub.stageFixtures': 'Fixtures',
+      'hub.stageGroup': 'Group stage',
+      'hub.stageKnockouts': 'Knockouts',
+      'hub.stageCompleted': 'Completed',
+      'hub.noFixturesYet': 'No fixtures yet',
+      'hub.toBeAdded': 'To be added',
+      'hub.championDecided': 'Champion decided',
+      'hub.allMatchesPlayed': 'All matches played',
+      'hub.playedCount': '{a}/{b} played',
+      'hub.roundQuarter': 'Quarter-finals',
+      'hub.roundPlayoffs': 'Playoffs',
+      'hub.roundSemi': 'Semi-finals',
+      'hub.roundFinal': 'Final',
+      'countdown.liveNow': 'Live now',
+      'countdown.completed': 'Completed',
+      'countdown.noMatch': 'No match',
+      'countdown.dateToConfirm': 'Date to be confirmed',
+      'countdown.awaiting': 'Awaiting start',
+      'countdown.awaitingWas': 'Awaiting start (was {time})',
+      'countdown.matchDay': 'Match day — today',
+      'countdown.tomorrow': 'Tomorrow',
+      'countdown.inDays': 'in {n} days',
+      'countdown.startingSoon': 'Starting soon',
+      'countdown.startsInMinutes': 'Starts in {n} minutes',
+      'countdown.startsInMinute': 'Starts in 1 minute',
+      'countdown.startsInHm': 'Starts in {h}h {m}m',
+      'countdown.startsInH': 'Starts in {h}h',
+      'countdown.tomorrowAt': 'Tomorrow · {time}',
+      'countdown.inDaysAt': 'in {n} days · {time}',
+      'countdown.inDh': 'in {d}d {h}h',
+      'countdown.inHm': 'in {h}h {m}m',
+      'countdown.inM': 'in {m}m',
+      'points.noTeams': 'No teams yet. Add teams to see the points table.',
+      'points.team': 'Team',
+      'points.played': 'Played',
+      'points.won': 'Won',
+      'points.lost': 'Lost',
+      'points.tied': 'T',
+      'points.nr': 'NR',
+      'points.nrr': 'NRR',
+      'points.points': 'Points',
+      'points.form': 'Form',
+      'points.formTitle': 'Last {n} results, oldest to newest',
+      'points.note': 'Points: win {win}, tie {tie}, no-result {nr}{bonus}. Tiebreakers: {tiebreakers}. All-out innings count the full overs quota for NRR. Form shows the last five results, oldest to newest.',
+      'points.bonusNote': ', bonus point on (winner RR ≥ 1.25× loser RR)',
+      'tabs.overview': 'Overview',
+      'tabs.points': 'Points Table',
+      'tabs.fixtures': 'Fixtures',
+      'tabs.stats': 'Stats',
+      'tabs.teams': 'Teams & Players',
+      'tabs.settings': 'Settings',
+      'tabs.assignments': 'Assignments',
+      'match.batting': 'Batting',
+      'match.bowling': 'Bowling',
+      'match.batter': 'Batter',
+      'match.bowler': 'Bowler',
+      'match.dismissal': 'Dismissal',
+      'match.ballByBall': 'Ball by ball',
+      'match.ball': 'Ball',
+      'match.newBatter': 'New batter',
+      'match.nextBowler': 'Next bowler',
+      'match.thisOver': 'This over',
+      'match.undo': 'Undo',
+      'match.redo': 'Redo',
+      'match.wicket': 'WICKET',
+      'match.wide': 'Wide',
+      'match.noball': 'No-ball',
+      'match.bye': 'Bye',
+      'match.legbye': 'Leg-bye',
+      'match.overthrow': 'Overthrow',
+      'match.runs': 'runs',
+      'match.run': 'run',
+      'match.dotBall': 'Dot ball, no run',
+      'match.boundaryFour': '{n} runs, boundary four',
+      'match.boundarySix': '{n} runs, boundary six',
+      'match.runsOffBat': 'Runs off the bat',
+      'match.extras': 'Extras',
+      'match.wicketAria': 'Wicket — open dismissal options',
+      'match.wideAria': 'Wide ball',
+      'match.noballAria': 'No-ball',
+      'match.byeAria': 'Bye runs',
+      'match.legbyeAria': 'Leg-bye runs',
+      'match.overthrowAria': 'Overthrow runs',
+      'match.bigButtons': 'Big buttons',
+      'match.on': 'On',
+      'match.off': 'Off',
+      'match.target': 'Target',
+      'match.innings': 'Innings',
+      'match.yetToBat': 'Yet to bat',
+      'match.fallOfWickets': 'Fall of wickets',
+      'match.partnerships': 'Partnerships',
+      'match.commentary': 'Commentary',
+      'match.loadingScorecard': 'Loading scorecard…',
+      'match.pageNotFound': 'Page not found',
+      'match.goHome': 'Go home',
+      'match.somethingWrong': 'Something went wrong',
+      'hub.teams': 'Teams',
+      'hub.played': 'Played',
+      'match.scoring': 'Scoring',
+      'match.publicScorecard': 'Public scorecard',
+      'match.endInnings': 'End innings',
+      'match.noResult': 'No result',
+      'match.swapBatters': 'Swap batters',
+      'match.shotDirection': 'Shot direction',
+      'match.noBattersYet': 'No batters yet.',
+      'match.noBowlingYet': 'No bowling yet.',
+      'match.undoLastBall': 'Undo last ball',
+      'match.undoSwap': 'Undo swap (0 balls scored)',
+      'match.undoNoBalls': 'Undo (no balls yet)',
+      'match.ballsScored': '{n} balls scored',
+      'match.ballScored': '1 ball scored',
+      'match.needOff': 'Need {runs} off {balls}',
+      'match.partnership': 'Partnership',
+      'match.chooseBowler': 'choose bowler',
+      'match.lastUpdatedBy': 'Last updated by',
+      'match.milestones': 'Milestones',
+      'match.shotDirections': 'Shot directions',
+      'match.wagonWheels': 'Wagon wheels',
+      'lang.english': 'English',
+      'lang.bangla': 'বাংলা'
+    },
+    bn: {
+      'nav.main': 'প্রধান',
+      'nav.home': 'হোম',
+      'nav.tournaments': 'টুর্নামেন্ট',
+      'nav.players': 'খেলোয়াড়',
+      'nav.headtohead': 'মুখোমুখি',
+      'nav.records': 'রেকর্ড',
+      'nav.dashboard': 'ড্যাশবোর্ড',
+      'nav.newTournament': '+ টুর্নামেন্ট',
+      'nav.users': 'ব্যবহারকারী',
+      'nav.settings': 'সেটিংস',
+      'nav.activity': 'কার্যক্রম',
+      'nav.data': 'ডেটা',
+      'nav.admin': 'অ্যাডমিন',
+      'nav.logout': 'লগআউট',
+      'nav.login': 'লগইন',
+      'nav.switchTo': 'English',
+      'nav.switchLabel': 'ভাষা ইংরেজিতে বদলান',
+      'nav.loggedOut': 'লগআউট করা হয়েছে।',
+      'app.title': 'CricMan — ক্রিকেট টুর্নামেন্ট ও লাইভ স্কোরিং',
+      'app.modeLocal': 'লোকাল (এই ডিভাইসে)',
+      'app.footerServer': 'সার্ভার মোড — ডেটা সার্ভারে (MySQL ডাটাবেস) সংরক্ষিত থাকে এবং সব ডিভাইসে শেয়ার হয়। অ্যাকাউন্ট ছাড়াই দর্শকরা লাইভ ও শেষ হওয়া ম্যাচ দেখতে পারেন।',
+      'app.footerUnsetup': 'সার্ভার ডাটাবেস পাওয়া গেছে, কিন্তু এখনো সেটআপ হয়নি — উপরের নির্দেশনা দেখুন।',
+      'app.footerLocal': 'লোকাল মোড — ডেটা শুধু এই ব্রাউজারেই থাকে (localStorage)। ব্যাকআপ বা ডিভাইস বদলের জন্য Export/Import ব্যবহার করুন। অ্যাকাউন্ট ছাড়াই দর্শকরা লাইভ ও শেষ হওয়া ম্যাচ দেখতে পারেন।',
+      'common.viewAll': 'সব দেখুন',
+      'common.openHub': 'হাব খুলুন',
+      'common.pointsTable': 'পয়েন্ট টেবিল',
+      'common.scorecard': 'স্কোরকার্ড',
+      'common.score': 'স্কোর করুন',
+      'common.setup': 'সেটআপ',
+      'common.live': 'লাইভ',
+      'common.liveNow': 'এখন লাইভ',
+      'common.completed': 'সম্পন্ন',
+      'common.upcoming': 'আসন্ন',
+      'common.ongoing': 'চলমান',
+      'common.draft': 'খসড়া',
+      'common.archived': 'সংরক্ষিত',
+      'common.tbd': 'নির্ধারণ বাকি',
+      'common.unknownTeam': 'অজানা দল',
+      'common.vs': 'বনাম',
+      'common.mom': 'ম্যাচসেরা',
+      'common.pts': 'পয়েন্ট',
+      'common.standalone': 'একক ম্যাচ',
+      'common.standaloneMatch': 'একক ম্যাচ',
+      'common.owner': 'মালিক',
+      'common.ownerCreator': 'মালিক (স্রষ্টা)',
+      'common.coOwner': 'সহ-মালিক',
+      'common.teamsCount': '{n} দল',
+      'common.matchesCount': '{n} ম্যাচ',
+      'common.liveCount': '{n} লাইভ',
+      'common.matchesPlayed': '{done}/{total} ম্যাচ খেলা হয়েছে',
+      'common.dateTbc': 'তারিখ নির্ধারণ বাকি',
+      'common.timeTbc': 'সময় নির্ধারণ বাকি',
+      'common.dateToConfirm': 'তারিখ নির্ধারণ বাকি',
+      'common.today': 'আজ',
+      'common.tomorrow': 'আগামীকাল',
+      'common.yesterday': 'গতকাল',
+      'common.inDays': '{n} দিনে',
+      'common.daysAgo': '{n} দিন আগে',
+      'common.ov': 'ওভার',
+      'home.heroKicker': 'টুর্নামেন্ট হাব',
+      'home.heroSub': 'ক্রিকেট টুর্নামেন্ট ও লাইভ বল-বাই-বল স্কোরিং — ফিক্সচার, অবস্থান, ব্র্যাকেট ও স্কোরকার্ড এক হাবেই।',
+      'home.statLive': 'লাইভ',
+      'home.statTournaments': 'টুর্নামেন্ট',
+      'home.statResults': 'ফলাফল',
+      'home.signInToScore': 'স্কোর করতে সাইন ইন করুন',
+      'home.newTournament': '+ নতুন টুর্নামেন্ট',
+      'home.standaloneMatch': '+ একক ম্যাচ',
+      'home.watchNote': 'লাইভ ম্যাচ দেখুন, ফিক্সচার ও পয়েন্ট টেবিল দেখুন — অ্যাকাউন্ট লাগবে না। ',
+      'home.loggedInAs': 'আপনি {name} হিসেবে লগইন করেছেন।',
+      'home.loginToCreate': 'টুর্নামেন্ট তৈরি ও ম্যাচ স্কোর করতে লগইন করুন।',
+      'home.liveNow': '🔴 এখন লাইভ',
+      'home.allTournaments': 'সব টুর্নামেন্ট',
+      'home.noLive': 'এখন কোনো লাইভ ম্যাচ নেই। স্কোরার ম্যাচ শুরু করলেই তা এখানে আসবে এবং রিয়েল টাইমে আপডেট হবে।',
+      'home.nextMatch': '⏰ পরবর্তী ম্যাচ',
+      'home.upcomingMatches': 'আসন্ন ম্যাচ',
+      'home.recentResults': 'সাম্প্রতিক ফলাফল',
+      'home.groupStandings': 'গ্রুপের অবস্থান',
+      'home.tournaments': 'টুর্নামেন্ট',
+      'home.noUpcoming': 'কোনো আসন্ন ম্যাচ নির্ধারিত নেই।',
+      'home.noCompleted': 'এখনো কোনো ম্যাচ শেষ হয়নি।',
+      'home.noTournamentsYet': 'এখনো কোনো টুর্নামেন্ট নেই',
+      'home.noTournamentsBody': 'অ্যাপটি নতুন অবস্থায় শুরু হয় — টুর্নামেন্ট তৈরি না করা পর্যন্ত এখানে কিছু থাকবে না। ',
+      'home.createFirst': 'শুরু করতে প্রথমটি তৈরি করুন।',
+      'home.loginAsAdmin': 'প্রথমটি তৈরি করতে অ্যাডমিন হিসেবে লগইন করুন।',
+      'home.createTournament': '+ টুর্নামেন্ট তৈরি করুন',
+      'home.login': 'লগইন',
+      'tournaments.title': 'টুর্নামেন্ট',
+      'hub.progress': 'টুর্নামেন্টের অগ্রগতি',
+      'hub.nextMatch': 'পরবর্তী ম্যাচ',
+      'hub.liveNow': 'এখন লাইভ',
+      'hub.matchInProgress': 'ম্যাচ চলছে',
+      'hub.liveMatch': 'লাইভ ম্যাচ',
+      'hub.noUpcomingMatch': 'আসন্ন ম্যাচ নেই',
+      'hub.fixturesWillAppear': 'ফিক্সচার নির্ধারিত হলে কাউন্টডাউনসহ এখানে দেখা যাবে।',
+      'hub.days': 'দিন',
+      'hub.hrs': 'ঘণ্টা',
+      'hub.min': 'মিনিট',
+      'hub.day': 'দিন',
+      'hub.brackets': 'টুর্নামেন্ট ব্র্যাকেট',
+      'hub.stageFixtures': 'ফিক্সচার',
+      'hub.stageGroup': 'গ্রুপ পর্ব',
+      'hub.stageKnockouts': 'নকআউট',
+      'hub.stageCompleted': 'সম্পন্ন',
+      'hub.noFixturesYet': 'এখনো ফিক্সচার নেই',
+      'hub.toBeAdded': 'যোগ করা হবে',
+      'hub.championDecided': 'চ্যাম্পিয়ন নির্ধারিত',
+      'hub.allMatchesPlayed': 'সব ম্যাচ খেলা হয়েছে',
+      'hub.playedCount': '{a}/{b} খেলা হয়েছে',
+      'hub.roundQuarter': 'কোয়ার্টার-ফাইনাল',
+      'hub.roundPlayoffs': 'প্লে-অফ',
+      'hub.roundSemi': 'সেমি-ফাইনাল',
+      'hub.roundFinal': 'ফাইনাল',
+      'countdown.liveNow': 'এখন লাইভ',
+      'countdown.completed': 'সম্পন্ন',
+      'countdown.noMatch': 'ম্যাচ নেই',
+      'countdown.dateToConfirm': 'তারিখ নির্ধারণ বাকি',
+      'countdown.awaiting': 'শুরুর অপেক্ষায়',
+      'countdown.awaitingWas': 'শুরুর অপেক্ষায় (সময় ছিল {time})',
+      'countdown.matchDay': 'ম্যাচের দিন — আজ',
+      'countdown.tomorrow': 'আগামীকাল',
+      'countdown.inDays': '{n} দিনে',
+      'countdown.startingSoon': 'শীঘ্রই শুরু হবে',
+      'countdown.startsInMinutes': '{n} মিনিটে শুরু',
+      'countdown.startsInMinute': '১ মিনিটে শুরু',
+      'countdown.startsInHm': '{h} ঘণ্টা {m} মিনিটে শুরু',
+      'countdown.startsInH': '{h} ঘণ্টায় শুরু',
+      'countdown.tomorrowAt': 'আগামীকাল · {time}',
+      'countdown.inDaysAt': '{n} দিনে · {time}',
+      'countdown.inDh': '{d} দিন {h} ঘণ্টায়',
+      'countdown.inHm': '{h} ঘণ্টা {m} মিনিটে',
+      'countdown.inM': '{m} মিনিটে',
+      'points.noTeams': 'এখনো কোনো দল নেই। পয়েন্ট টেবিল দেখতে দল যোগ করুন।',
+      'points.team': 'দল',
+      'points.played': 'খেলা',
+      'points.won': 'জয়',
+      'points.lost': 'পরাজয়',
+      'points.tied': 'টাই',
+      'points.nr': 'ফলহীন',
+      'points.nrr': 'নেট রান রেট',
+      'points.points': 'পয়েন্ট',
+      'points.form': 'ফর্ম',
+      'points.formTitle': 'শেষ {n} ফলাফল, পুরোনো থেকে নতুন',
+      'points.note': 'পয়েন্ট: জয় {win}, টাই {tie}, ফলহীন {nr}{bonus}। টাইব্রেকার: {tiebreakers}। অলআউট ইনিংসে নেট রান রেটের জন্য পুরো ওভার কোটা ধরা হয়। ফর্মে শেষ পাঁচ ফলাফল পুরোনো থেকে নতুন ক্রমে দেখানো হয়।',
+      'points.bonusNote': ', বোনাস পয়েন্ট চালু (জয়ীর রান রেট ≥ পরাজিতের ১.২৫×)',
+      'tabs.overview': 'সারসংক্ষেপ',
+      'tabs.points': 'পয়েন্ট টেবিল',
+      'tabs.fixtures': 'ফিক্সচার',
+      'tabs.stats': 'পরিসংখ্যান',
+      'tabs.teams': 'দল ও খেলোয়াড়',
+      'tabs.settings': 'সেটিংস',
+      'tabs.assignments': 'দায়িত্ব',
+      'match.batting': 'ব্যাটিং',
+      'match.bowling': 'বোলিং',
+      'match.batter': 'ব্যাটার',
+      'match.bowler': 'বোলার',
+      'match.dismissal': 'আউটের ধরন',
+      'match.ballByBall': 'বল অনুযায়ী',
+      'match.ball': 'বল',
+      'match.newBatter': 'নতুন ব্যাটার',
+      'match.nextBowler': 'পরবর্তী বোলার',
+      'match.thisOver': 'এই ওভার',
+      'match.undo': 'আনডু',
+      'match.redo': 'রিডু',
+      'match.wicket': 'উইকেট',
+      'match.wide': 'ওয়াইড',
+      'match.noball': 'নো-বল',
+      'match.bye': 'বাই',
+      'match.legbye': 'লেগ-বাই',
+      'match.overthrow': 'ওভারথ্রো',
+      'match.runs': 'রান',
+      'match.run': 'রান',
+      'match.dotBall': 'ডট বল, রান নেই',
+      'match.boundaryFour': '{n} রান, বাউন্ডারি চার',
+      'match.boundarySix': '{n} রান, বাউন্ডারি ছয়',
+      'match.runsOffBat': 'ব্যাট থেকে রান',
+      'match.extras': 'অতিরিক্ত রান',
+      'match.wicketAria': 'উইকেট — আউটের বিকল্প খুলুন',
+      'match.wideAria': 'ওয়াইড বল',
+      'match.noballAria': 'নো-বল',
+      'match.byeAria': 'বাই রান',
+      'match.legbyeAria': 'লেগ-বাই রান',
+      'match.overthrowAria': 'ওভারথ্রো রান',
+      'match.bigButtons': 'বড় বোতাম',
+      'match.on': 'চালু',
+      'match.off': 'বন্ধ',
+      'match.target': 'লক্ষ্য',
+      'match.innings': 'ইনিংস',
+      'match.yetToBat': 'এখনো ব্যাট করেননি',
+      'match.fallOfWickets': 'উইকেট পতন',
+      'match.partnerships': 'জুটি',
+      'match.commentary': 'ধারাভাষ্য',
+      'match.loadingScorecard': 'স্কোরকার্ড লোড হচ্ছে…',
+      'match.pageNotFound': 'পেজ পাওয়া যায়নি',
+      'match.goHome': 'হোমে যান',
+      'match.somethingWrong': 'কিছু ভুল হয়েছে',
+      'hub.teams': 'দল',
+      'hub.played': 'খেলেছে',
+      'match.scoring': 'স্কোরিং',
+      'match.publicScorecard': 'পাবলিক স্কোরকার্ড',
+      'match.endInnings': 'ইনিংস শেষ করুন',
+      'match.noResult': 'ফলহীন',
+      'match.swapBatters': 'ব্যাটার বদলান',
+      'match.shotDirection': 'শটের দিক',
+      'match.noBattersYet': 'এখনো ব্যাটার নেই।',
+      'match.noBowlingYet': 'এখনো বোলিং হয়নি।',
+      'match.undoLastBall': 'শেষ বল আনডু',
+      'match.undoSwap': 'বদল আনডু (০ বল স্কোর হয়েছে)',
+      'match.undoNoBalls': 'আনডু (এখনো বল নেই)',
+      'match.ballsScored': '{n} বল স্কোর হয়েছে',
+      'match.ballScored': '১ বল স্কোর হয়েছে',
+      'match.needOff': '{balls} বলে আরো {runs} রান দরকার',
+      'match.partnership': 'জুটি',
+      'match.chooseBowler': 'বোলার বাছুন',
+      'match.lastUpdatedBy': 'সর্বশেষ আপডেট করেছেন',
+      'match.milestones': 'মাইলফলক',
+      'match.shotDirections': 'শটের দিক',
+      'match.wagonWheels': 'ওয়াগন হুইল',
+      'lang.english': 'English',
+      'lang.bangla': 'বাংলা'
+    }
+  };
+
+  var BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  var BN_WEEKDAYS = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহস্পতি', 'শুক্র', 'শনি'];
+  var BN_MONTHS = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+  var EN_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function normalizeLang(value) {
+    var v = String(value == null ? '' : value).trim().toLowerCase();
+    if (v === 'bn' || v === 'bangla' || v === 'bengali' || v.indexOf('bn-') === 0) return 'bn';
+    if (v === 'en' || v.indexOf('en-') === 0 || v === 'english') return 'en';
+    return DEFAULT_LANG;
+  }
+  function isBangla(lang) { return normalizeLang(lang) === 'bn'; }
+  function nextLang(lang) { return isBangla(lang) ? 'en' : 'bn'; }
+  function langName(lang) { return isBangla(lang) ? 'বাংলা' : 'English'; }
+
+  function loadLang(storage) {
+    try {
+      if (storage && typeof storage.getItem === 'function') return normalizeLang(storage.getItem(STORAGE_KEY));
+    } catch (e) { /* fall through */ }
+    return DEFAULT_LANG;
+  }
+  function saveLang(storage, lang) {
+    var l = normalizeLang(lang);
+    try {
+      if (storage && typeof storage.setItem === 'function') storage.setItem(STORAGE_KEY, l);
+    } catch (e) { /* preference just will not persist */ }
+    return l;
+  }
+
+  // Bengali digits for any figure shown in Bangla mode; English
+  // mode returns the value untouched (numbers stay numbers there).
+  function digits(value, lang) {
+    var s = String(value == null ? '' : value);
+    if (!isBangla(lang)) return s;
+    return s.replace(/[0-9]/g, function (d) { return BN_DIGITS[Number(d)]; });
+  }
+
+  function raw(lang, key) {
+    var l = normalizeLang(lang);
+    if (STRINGS[l] && Object.prototype.hasOwnProperty.call(STRINGS[l], key)) return STRINGS[l][key];
+    if (Object.prototype.hasOwnProperty.call(STRINGS.en, key)) return STRINGS.en[key];
+    return null;
+  }
+  function has(lang, key) { return raw(lang, key) != null; }
+  function keys(lang) { return Object.keys(STRINGS[normalizeLang(lang)] || {}); }
+  function missingKeys(lang) {
+    var l = normalizeLang(lang);
+    return Object.keys(STRINGS.en).filter(function (k) {
+      return !(STRINGS[l] && Object.prototype.hasOwnProperty.call(STRINGS[l], k));
+    });
+  }
+
+  // Translate + interpolate {name} placeholders. In Bangla mode the
+  // interpolated figures are converted to Bengali digits; unknown
+  // keys render as the key so nothing ever goes blank.
+  function t(lang, key, vars) {
+    var s = raw(lang, key);
+    if (s == null) return String(key);
+    var v = vars || {};
+    s = s.replace(/\{(\w+)\}/g, function (m, name) {
+      return Object.prototype.hasOwnProperty.call(v, name) ? String(v[name]) : m;
+    });
+    return isBangla(lang) ? digits(s, 'bn') : s;
+  }
+
+  // Match/tournament status words share the common.* keys; unknown
+  // statuses pass through unchanged (they are data, not labels).
+  function statusLabel(lang, status) {
+    var s = String(status == null ? '' : status);
+    var key = 'common.' + s;
+    return has(lang, key) ? t(lang, key) : s;
+  }
+
+  function validDateParts(dateStr) {
+    var m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return { y: y, mo: mo, d: d, weekday: dt.getUTCDay() };
+  }
+  // "2026-12-10" -> en "Thu, 10 Dec 2026" / bn "বৃহস্পতি, ১০ ডিসে ২০২৬".
+  function formatDateLabel(lang, dateStr) {
+    var p = validDateParts(dateStr);
+    if (!p) return '';
+    if (isBangla(lang)) return BN_WEEKDAYS[p.weekday] + ', ' + digits(p.d, 'bn') + ' ' + BN_MONTHS[p.mo - 1] + ' ' + digits(p.y, 'bn');
+    return EN_WEEKDAYS[p.weekday] + ', ' + p.d + ' ' + EN_MONTHS[p.mo - 1] + ' ' + p.y;
+  }
+  function relativeDayLabel(lang, dateStr, scheduling, now) {
+    if (!scheduling || typeof scheduling.daysUntil !== 'function') return '';
+    var d = scheduling.daysUntil(dateStr, now);
+    if (d == null) return '';
+    if (d === 0) return t(lang, 'common.today');
+    if (d === 1) return t(lang, 'common.tomorrow');
+    if (d === -1) return t(lang, 'common.yesterday');
+    if (d > 1) return t(lang, 'common.inDays', { n: d });
+    return t(lang, 'common.daysAgo', { n: Math.abs(d) });
+  }
+  function dayLabel(lang, dateStr, scheduling, now) {
+    var base = formatDateLabel(lang, dateStr);
+    if (!base) return t(lang, 'common.dateToConfirm');
+    if (!scheduling || typeof scheduling.daysUntil !== 'function') return base;
+    var d = scheduling.daysUntil(dateStr, now);
+    if (d === 0) return t(lang, 'common.today') + ' · ' + base;
+    if (d === 1) return t(lang, 'common.tomorrow') + ' · ' + base;
+    if (d === -1) return t(lang, 'common.yesterday') + ' · ' + base;
+    return base;
+  }
+  // One-line schedule text in the active language. English keeps
+  // the scheduling module's own wording (single source of truth);
+  // Bangla rebuilds the line from the same parts.
+  function scheduleLabel(lang, match, scheduling, now) {
+    if (!isBangla(lang)) {
+      return scheduling && typeof scheduling.scheduleLabel === 'function' ? scheduling.scheduleLabel(match, now) : '';
+    }
+    var date = scheduling && typeof scheduling.dateOf === 'function' ? scheduling.dateOf(match) : '';
+    if (!date) return t('bn', 'common.dateToConfirm');
+    var ft = scheduling && typeof scheduling.formatTime === 'function' ? scheduling.formatTime(match) : '';
+    var parts = [dayLabel('bn', date, scheduling, now), ft ? digits(ft.replace('AM', 'সকাল').replace('PM', 'বিকাল'), 'bn') : t('bn', 'common.timeTbc')];
+    if (match && match.venue) parts.push(String(match.venue).trim());
+    return parts.filter(Boolean).join(' · ');
+  }
+  // Countdown wording from a scheduling.scheduleStatus() result.
+  function countdownLabel(lang, status, match, scheduling) {
+    var st = status || {};
+    var ft = scheduling && typeof scheduling.formatTime === 'function' ? scheduling.formatTime(match) : '';
+    var ftL = isBangla(lang) ? digits(String(ft).replace('AM', 'সকাল').replace('PM', 'বিকাল'), 'bn') : ft;
+    switch (st.state) {
+      case 'live': return t(lang, 'countdown.liveNow');
+      case 'completed': return t(lang, 'countdown.completed');
+      case 'tbc': return t(lang, 'countdown.dateToConfirm');
+      case 'awaiting': return ftL && st.minutesUntil != null && st.days !== 0
+        ? t(lang, 'countdown.awaitingWas', { time: ftL }) : t(lang, 'countdown.awaiting');
+      case 'starting': return t(lang, 'countdown.startingSoon');
+      case 'today': {
+        if (st.minutesUntil == null) return t(lang, 'countdown.matchDay');
+        var mins = Math.max(0, Math.round(st.minutesUntil));
+        if (mins === 1) return t(lang, 'countdown.startsInMinute');
+        if (mins < 60) return t(lang, 'countdown.startsInMinutes', { n: mins });
+        var h = Math.floor(mins / 60), rem = mins % 60;
+        return rem ? t(lang, 'countdown.startsInHm', { h: h, m: rem }) : t(lang, 'countdown.startsInH', { h: h });
+      }
+      case 'future': {
+        if (st.days === 1) return ftL ? t(lang, 'countdown.tomorrowAt', { time: ftL }) : t(lang, 'countdown.tomorrow');
+        return ftL ? t(lang, 'countdown.inDaysAt', { n: st.days, time: ftL }) : t(lang, 'countdown.inDays', { n: st.days });
+      }
+      default: return st.label || t(lang, 'countdown.dateToConfirm');
+    }
+  }
+  // Hero countdown wording from a Hub.countdown() result.
+  function hubCountdownLabel(lang, cd) {
+    var c = cd || {};
+    if (c.state === 'live') return t(lang, 'countdown.liveNow');
+    if (c.state === 'completed') return t(lang, 'countdown.completed');
+    if (c.state === 'none') return t(lang, 'countdown.dateToConfirm');
+    if (c.state === 'awaiting') return t(lang, 'countdown.awaiting');
+    if (c.state === 'today') return t(lang, 'countdown.matchDay');
+    if (c.state === 'starting') return t(lang, 'countdown.startingSoon');
+    if (c.hours != null) {
+      if (c.days > 0) return t(lang, 'countdown.inDh', { d: c.days, h: c.hours });
+      if (c.hours > 0) return t(lang, 'countdown.inHm', { h: c.hours, m: c.minutes });
+      return t(lang, 'countdown.inM', { m: c.minutes });
+    }
+    if (c.days === 1) return t(lang, 'countdown.tomorrow');
+    return t(lang, 'countdown.inDays', { n: c.days });
+  }
+
+  // Labels handed to the scorer pad so its buttons speak the same
+  // language; data-runs/data-extra hooks are untouched.
+  function padLabels(lang) {
+    return {
+      dotAria: t(lang, 'match.dotBall'),
+      runAria: function (n) { return isBangla(lang) ? digits(n, 'bn') + ' রান' : n + (n === 1 ? ' run' : ' runs'); },
+      boundaryFourAria: function (n) { return t(lang, 'match.boundaryFour', { n: n }); },
+      boundarySixAria: function (n) { return t(lang, 'match.boundarySix', { n: n }); },
+      runsGroup: t(lang, 'match.runsOffBat'),
+      extrasGroup: t(lang, 'match.extras'),
+      wicket: t(lang, 'match.wicket'),
+      wicketAria: t(lang, 'match.wicketAria'),
+      extras: {
+        wide: { label: t(lang, 'match.wide'), aria: t(lang, 'match.wideAria') },
+        noball: { label: t(lang, 'match.noball'), aria: t(lang, 'match.noballAria') },
+        bye: { label: t(lang, 'match.bye'), aria: t(lang, 'match.byeAria') },
+        legbye: { label: t(lang, 'match.legbye'), aria: t(lang, 'match.legbyeAria') },
+        overthrow: { label: t(lang, 'match.overthrow'), aria: t(lang, 'match.overthrowAria') }
+      },
+      bigButtons: t(lang, 'match.bigButtons'),
+      on: t(lang, 'match.on'),
+      off: t(lang, 'match.off')
+    };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  // The header language switch: names the language it switches TO,
+  // in that language, so a Bangla reader can always find their way.
+  function toggleHTML(lang) {
+    var l = normalizeLang(lang);
+    return '<button class="btn-nav btn-lang" type="button" id="btn-lang-toggle" lang="' + (l === 'bn' ? 'en' : 'bn') +
+      '" aria-label="' + esc(t(l, 'nav.switchLabel')) + '" title="' + esc(t(l, 'nav.switchLabel')) + '">' +
+      esc(t(l, 'nav.switchTo')) + '</button>';
+  }
+  // Attributes the app stamps on <html> so screen readers and the
+  // browser use the right language; direction stays LTR in both.
+  function htmlAttrs(lang) {
+    var l = normalizeLang(lang);
+    return { lang: l === 'bn' ? 'bn' : 'en', dir: 'ltr', title: t(l, 'app.title') };
+  }
+
+  var api = {
+    STORAGE_KEY: STORAGE_KEY, LANGS: LANGS.slice(), DEFAULT_LANG: DEFAULT_LANG,
+    STRINGS: STRINGS, BN_DIGITS: BN_DIGITS.slice(),
+    normalizeLang: normalizeLang, isBangla: isBangla, nextLang: nextLang, langName: langName,
+    loadLang: loadLang, saveLang: saveLang, digits: digits,
+    t: t, has: has, keys: keys, missingKeys: missingKeys, statusLabel: statusLabel,
+    formatDateLabel: formatDateLabel, relativeDayLabel: relativeDayLabel, dayLabel: dayLabel,
+    scheduleLabel: scheduleLabel, countdownLabel: countdownLabel, hubCountdownLabel: hubCountdownLabel,
+    padLabels: padLabels, toggleHTML: toggleHTML, htmlAttrs: htmlAttrs
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else global.I18n = api;
+})(typeof window !== 'undefined' ? window : this);
