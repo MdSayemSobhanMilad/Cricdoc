@@ -221,6 +221,108 @@
     return line;
   }
 
+  /* ---------- analysis sections (v9.24.0) ---------- */
+  // The app passes derived analysis per innings (partnerships,
+  // milestones, over series, wagon data, commentary entries);
+  // these mappers shape them into plain PDF rows. Every section
+  // is optional: legacy matches without the data omit it.
+  function revisedNoteOf(s) {
+    var rt = s && s.revisedTarget;
+    if (!rt) return null;
+    var bits = [];
+    if (rt.target != null) bits.push('target ' + rt.target);
+    else if (s.target != null) bits.push('target ' + s.target);
+    if (rt.oversLimit != null) bits.push(rt.oversLimit + ' overs');
+    if (rt.par != null) bits.push('par ' + rt.par);
+    return 'Rain-revised chase' + (bits.length ? ': ' + bits.join(' · ') : '') + '.';
+  }
+  function partnershipRowsOf(stands) {
+    if (!stands || !stands.length) return null;
+    return stands.map(function (st) {
+      var pair = (st.batters || []).map(function (b) {
+        return b.name + ' ' + b.runs + ' (' + b.balls + ')';
+      }).join(' & ');
+      var endScore = st.endScore != null ? st.endScore : (st.startScore + st.runs);
+      var endOvers = st.endOvers || st.startOvers || '';
+      return {
+        wicket: ordinal(st.wicket) + ' wkt',
+        pair: pair,
+        runs: String(st.runs) + (st.unbroken || st.inProgress ? '*' : ''),
+        balls: String(st.balls),
+        rr: st.runRate != null ? num(st.runRate, 2) : '—',
+        score: endScore + '/' + (st.wicketsAtEnd != null ? st.wicketsAtEnd : st.wicket - 1) +
+          (endOvers ? ' (' + endOvers + ' ov)' : '')
+      };
+    });
+  }
+  function milestoneLinesOf(events) {
+    if (!events || !events.length) return null;
+    return events.map(function (e) {
+      var line = String(e.label || '');
+      if (e.detail) line += ' — ' + e.detail;
+      if (e.ballLabel) line += ' (' + e.ballLabel + ' ov)';
+      return line;
+    });
+  }
+  function manhattanOf(series) {
+    if (!series || !series.overs || !series.overs.length) return null;
+    return {
+      overs: series.overs.map(function (o) { return { over: o.over, runs: o.runs, wickets: o.wickets }; }),
+      maxRuns: series.maxOverRuns || series.overs.reduce(function (a, o) { return Math.max(a, o.runs); }, 0)
+    };
+  }
+  function wagonShotsOf(shots) {
+    return (shots || []).map(function (sh) {
+      return { angle: sh.angle, frac: sh.frac != null ? sh.frac : (sh.runs >= 4 ? 1 : 0.5),
+        runs: sh.runs, boundary: !!sh.boundary || sh.runs >= 4 };
+    });
+  }
+  function wagonSummaryText(sum) {
+    if (!sum) return '';
+    var bits = [sum.shots + ' directed shots', sum.runs + ' runs', sum.fours + ' fours', sum.sixes + ' sixes'];
+    if (sum.topZone) bits.push('most to ' + sum.topZone.label + ' (' + sum.topZone.runs + ')');
+    return bits.join(' · ');
+  }
+  function wagonOf(w) {
+    if (!w || !w.totalShots) return null;
+    return {
+      team: { shots: wagonShotsOf(w.team && w.team.shots), summary: wagonSummaryText(w.team && w.team.summary) },
+      batters: (w.byBatter || []).map(function (b) {
+        return { name: b.name || b.playerId || '', shots: wagonShotsOf(b.shots), summary: wagonSummaryText(b.summary) };
+      }).filter(function (b) { return b.shots.length; })
+    };
+  }
+  function commentaryRowsOf(entries) {
+    if (!entries || !entries.length) return null;
+    return entries.map(function (e) {
+      var label = e.type === 'ball' ? (e.ballLabel || '')
+        : e.type === 'overEnd' ? 'Over ' + e.overNumber
+        : e.type === 'revision' ? 'Rain' : 'End';
+      var text = e.type === 'ball' ? String(e.text || '').replace(/^[^—]+— /, '') : String(e.text || '');
+      return { kind: e.type || 'ball', label: label, text: text,
+        score: e.scoreAfter ? e.scoreAfter.runs + '/' + e.scoreAfter.wickets : '' };
+    });
+  }
+  function wormOf(w) {
+    if (!w || !w.series || !w.series.length) return null;
+    return {
+      target: w.target != null ? w.target : null,
+      series: w.series.map(function (sr) {
+        return { name: sr.name || '', color: normalizeHexPdf(sr.color),
+          points: (sr.points || []).map(function (pt) { return { x: pt.x, y: pt.y }; }),
+          wickets: (sr.wickets || []).map(function (pt) { return { x: pt.x, y: pt.y }; }) };
+      })
+    };
+  }
+  function mvpRowsOf(rows) {
+    if (!rows || !rows.length) return null;
+    return rows.map(function (r, i) {
+      return { rank: String(i + 1), name: r.name || '', team: r.teamName || '',
+        bat: num(r.batting), bowl: num(r.bowling), field: num(r.fielding),
+        bonus: num(r.bonus), total: num(r.total) };
+    });
+  }
+
   function assembleScorecardModel(opts) {
     opts = opts || {};
     var playerNames = opts.playerNames || {};
@@ -253,12 +355,20 @@
           : (inn.battingTeamName || 'Team') + ' — ' + ordinal(i + 1) + ' innings',
         scoreLine: scoreOf(s),
         color: normalizeHexPdf(inn.battingTeamColor),
+        bowlingColor: normalizeHexPdf(inn.bowlingTeamColor),
+        superOver: !!inn.superOver,
         batting: batting,
         extrasLine: extrasLineOf(s.extras),
         totalLine: totalLine,
+        revisedNote: revisedNoteOf(s),
         didNotBatLine: (inn.didNotBat && inn.didNotBat.length) ? 'Did not bat: ' + inn.didNotBat.join(', ') : null,
         fowLine: fowLineOf(s.fallOfWickets, playerNames),
         bowling: bowling,
+        partnerships: partnershipRowsOf(inn.partnerships),
+        milestones: milestoneLinesOf(inn.milestones),
+        manhattan: manhattanOf(inn.manhattan),
+        wagon: wagonOf(inn.wagon),
+        commentary: commentaryRowsOf(inn.commentary),
         _summary: s, _teamName: inn.battingTeamName || 'Team'
       };
     });
@@ -287,6 +397,10 @@
         var copy = {}; Object.keys(m).forEach(function (k) { if (k[0] !== '_') copy[k] = m[k]; }); return copy;
       }),
       playingXIs: opts.playingXIs || null,
+      worm: wormOf(opts.worm),
+      mvpRows: mvpRowsOf(opts.mvpRows),
+      superOverLines: inningsModels.filter(function (m) { return m.superOver; })
+        .map(function (m) { return m.title + ': ' + m.scoreLine; }),
       generatedAt: formatGeneratedAt(opts.generatedAt)
     };
     return model;
@@ -353,6 +467,59 @@
     var tx = x + (chipW - textWidth(initials, size)) / 2;
     this.textFill(tx, baseline + 1.2, initials, size, true, textOnPdf(bg));
   };
+  // Vector drawing for charts (v9.24.0). PDF y grows upward;
+  // callers pass absolute page coordinates.
+  Builder.prototype.strokeColor = function (hex) {
+    var c = rgb01(hex);
+    this.ops().push(fmt(c[0]) + ' ' + fmt(c[1]) + ' ' + fmt(c[2]) + ' RG');
+  };
+  Builder.prototype.resetStroke = function () { this.ops().push('0 0 0 RG 0 0 0 rg'); };
+  Builder.prototype.segment = function (x1, y1, x2, y2, hex, width, dash) {
+    this.strokeColor(hex);
+    this.ops().push(fmt(width || 1) + ' w' + (dash ? ' [' + dash + '] 0 d' : ' [] 0 d') +
+      ' ' + fmt(x1) + ' ' + fmt(y1) + ' m ' + fmt(x2) + ' ' + fmt(y2) + ' l S');
+    this.resetStroke();
+  };
+  Builder.prototype.polyline = function (pts, hex, width) {
+    if (!pts || pts.length < 2) return;
+    this.strokeColor(hex);
+    var d = fmt(width || 1.4) + ' w [] 0 d ' + fmt(pts[0].x) + ' ' + fmt(pts[0].y) + ' m';
+    for (var i = 1; i < pts.length; i++) d += ' ' + fmt(pts[i].x) + ' ' + fmt(pts[i].y) + ' l';
+    this.ops().push(d + ' S');
+    this.resetStroke();
+  };
+  Builder.prototype.circle = function (cx, cy, r, strokeHex, fillHex, width) {
+    var k = 0.5523 * r;
+    var d = fmt(cx - r) + ' ' + fmt(cy) + ' m ' +
+      fmt(cx - r) + ' ' + fmt(cy + k) + ' ' + fmt(cx - k) + ' ' + fmt(cy + r) + ' ' + fmt(cx) + ' ' + fmt(cy + r) + ' c ' +
+      fmt(cx + k) + ' ' + fmt(cy + r) + ' ' + fmt(cx + r) + ' ' + fmt(cy + k) + ' ' + fmt(cx + r) + ' ' + fmt(cy) + ' c ' +
+      fmt(cx + r) + ' ' + fmt(cy - k) + ' ' + fmt(cx + k) + ' ' + fmt(cy - r) + ' ' + fmt(cx) + ' ' + fmt(cy - r) + ' c ' +
+      fmt(cx - k) + ' ' + fmt(cy - r) + ' ' + fmt(cx - r) + ' ' + fmt(cy - k) + ' ' + fmt(cx - r) + ' ' + fmt(cy) + ' c';
+    if (fillHex) { var f = rgb01(fillHex); this.ops().push(fmt(f[0]) + ' ' + fmt(f[1]) + ' ' + fmt(f[2]) + ' rg'); }
+    if (strokeHex) this.strokeColor(strokeHex);
+    this.ops().push(fmt(width || 1) + ' w [] 0 d ' + d + (fillHex && strokeHex ? ' B' : fillHex ? ' f' : ' S'));
+    this.resetStroke();
+  };
+  // Navy -> maroon hero band: vertical strips interpolating the
+  // hub gradient (PDF has no cheap gradient without shadings).
+  Builder.prototype.heroBand = function (yTop, h) {
+    var from = rgb01('#0A1A33'), to = rgb01('#6D0F2E'), strips = 28, w = CONTENT_W / strips;
+    for (var i = 0; i < strips; i++) {
+      var t = i / (strips - 1);
+      var c = [0, 1, 2].map(function (k) { return from[k] + (to[k] - from[k]) * t; });
+      this.ops().push(fmt(c[0]) + ' ' + fmt(c[1]) + ' ' + fmt(c[2]) + ' rg ' +
+        fmt(LEFT + i * w) + ' ' + fmt(yTop - h) + ' ' + fmt(w + 0.6) + ' ' + fmt(h) + ' re f');
+    }
+    this.ops().push('0 0 0 rg');
+  };
+  // Section heading with a colour bar.
+  Builder.prototype.section = function (title, hex) {
+    this.spacer(7);
+    this.ensure(20);
+    this.fillRect(LEFT, this.y - 1, 4, 14, hex || '#0A1A33');
+    this.text(LEFT + 9, this.y - 11.5, title, 11.5, true);
+    this.y -= 20;
+  };
   Builder.prototype.rule = function (y, width) {
     this.ops().push((width || 0.7) + ' w ' + fmt(LEFT) + ' ' + fmt(y) + ' m ' + fmt(RIGHT) + ' ' + fmt(y) + ' l S');
   };
@@ -372,19 +539,23 @@
   // columns: [{title, x, w, align}] x/w relative to LEFT. rows: array of cell strings.
   // chips (optional): per-row {initials, color} avatar chips drawn
   // before the first column, which shifts right to make room.
-  Builder.prototype.table = function (columns, rows, chips) {
+  Builder.prototype.table = function (columns, rows, chips, opts) {
     var self = this, size = 8.5, rowH = 12.5;
+    opts = opts || {};
+    var headerColor = normalizeHexPdf(opts.headerColor) || '#0A1A33';
     var chipShift = (chips && chips.some(Boolean)) ? 17 : 0;
     function colX(c, i) { return LEFT + c.x + (i === 0 ? chipShift : 0); }
     function header() {
       self.ensure(rowH + 4);
+      self.fillRect(LEFT, self.y + 2.5, CONTENT_W, rowH + 2, headerColor);
+      var ink = textOnPdf(headerColor);
       columns.forEach(function (c, i) {
-        if (c.align === 'right') self.textRight(LEFT + c.x + c.w, self.y - size, c.title, size, true);
-        else self.text(colX(c, i), self.y - size, c.title, size, true);
+        if (c.align === 'right') {
+          var tx = LEFT + c.x + c.w - 2 - textWidth(c.title, size);
+          self.textFill(tx, self.y - size, c.title, size, true, ink);
+        } else self.textFill(colX(c, i), self.y - size, c.title, size, true, ink);
       });
-      self.y -= rowH;
-      self.rule(self.y + 3, 0.7);
-      self.y -= 2;
+      self.y -= rowH + 2;
     }
     header();
     if (!rows.length) {
@@ -393,12 +564,13 @@
     }
     rows.forEach(function (row, ri) {
       if (self.y - rowH < BOTTOM) { self.newPage(); header(); }
+      if (opts.zebra !== false && ri % 2 === 1) self.fillRect(LEFT, self.y + 2.5, CONTENT_W, rowH, '#EEF2F8');
       var chip = chips && chips[ri];
       if (chip && chip.initials) self.avatarChip(LEFT, self.y - size, chip.initials, chip.color);
       columns.forEach(function (c, i) {
         var w = c.w - 3 - (i === 0 ? chipShift : 0);
         var cell = truncateToWidth(row[i] == null ? '' : row[i], w, size);
-        if (c.align === 'right') self.textRight(LEFT + c.x + c.w, self.y - size, cell, size, false);
+        if (c.align === 'right') self.textRight(LEFT + c.x + c.w - 2, self.y - size, cell, size, false);
         else self.text(colX(c, i), self.y - size, cell, size, false);
       });
       self.y -= rowH;
@@ -425,46 +597,240 @@
     { title: 'Econ', x: 422, w: 101, align: 'right' }
   ];
 
+  /* ---------- charts + wagon wheels (v9.24.0) ---------- */
+  var MAGENTA = '#C2185B', NAVY = '#0A1A33', GREY = '#78909C', LIGHT_LINE = '#D5DCE8';
+
+  function niceMax(v) {
+    if (!v || v <= 0) return 10;
+    var mag = Math.pow(10, Math.floor(Math.log10(v)));
+    var steps = [1, 1.5, 2, 2.5, 5, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= v) return steps[i] * mag;
+    return 10 * mag;
+  }
+
+  function drawManhattan(b, man, color, teamName) {
+    if (!man || !man.overs.length) return;
+    var plotH = 104, labelH = 26;
+    b.ensure(plotH + labelH + 34);
+    b.section('Manhattan — runs per over (' + teamName + ')', color);
+    var x0 = LEFT + 26, x1 = RIGHT - 4, baseY = b.y - plotH;
+    var maxV = niceMax(man.maxRuns);
+    [0, 0.5, 1].forEach(function (f) {
+      var gy = baseY + plotH * f, val = Math.round(maxV * f);
+      b.segment(x0, gy, x1, gy, f === 0 ? GREY : LIGHT_LINE, f === 0 ? 0.9 : 0.5);
+      b.textRight(x0 - 4, gy - 2.5, String(val), 7.5, false);
+    });
+    var n = man.overs.length;
+    var slot = (x1 - x0) / n, barW = Math.min(18, slot * 0.62);
+    man.overs.forEach(function (o, i) {
+      var cx = x0 + slot * i + slot / 2;
+      var h = maxV ? (o.runs / maxV) * plotH : 0;
+      if (h > 0) b.fillRect(cx - barW / 2, baseY + h, barW, h, color || NAVY);
+      for (var w = 0; w < o.wickets; w++) {
+        b.circle(cx, baseY + h + 6 + w * 8, 2.6, null, MAGENTA, 1);
+      }
+      if (n <= 22 || (i + 1) % 2 === 0 || i === n - 1) {
+        b.text(cx - textWidth(String(o.over), 7) / 2, baseY - 10, String(o.over), 7, false);
+      }
+    });
+    b.text(x0, baseY - 21, 'Over', 7.5, false);
+    b.text(x1 - textWidth('dot = wicket', 7.5), baseY - 21, 'dot = wicket', 7.5, false);
+    b.y = baseY - labelH;
+  }
+
+  function drawWorm(b, worm) {
+    if (!worm || !worm.series.length) return;
+    var hasPoints = worm.series.some(function (sr) { return sr.points.length > 1; });
+    if (!hasPoints) return;
+    var plotH = 122, labelH = 30;
+    b.ensure(plotH + labelH + 36);
+    b.section('Worm — cumulative runs', NAVY);
+    var x0 = LEFT + 30, x1 = RIGHT - 6, baseY = b.y - plotH;
+    var maxX = 0, maxY = worm.target || 0;
+    worm.series.forEach(function (sr) {
+      sr.points.forEach(function (pt) { maxX = Math.max(maxX, pt.x); maxY = Math.max(maxY, pt.y); });
+    });
+    maxX = Math.max(1, Math.ceil(maxX));
+    var yMax = niceMax(maxY * 1.05);
+    [0, 0.5, 1].forEach(function (f) {
+      var gy = baseY + plotH * f;
+      b.segment(x0, gy, x1, gy, f === 0 ? GREY : LIGHT_LINE, f === 0 ? 0.9 : 0.5);
+      b.textRight(x0 - 4, gy - 2.5, String(Math.round(yMax * f)), 7.5, false);
+    });
+    function X(v) { return x0 + (v / maxX) * (x1 - x0); }
+    function Y(v) { return baseY + (v / yMax) * plotH; }
+    if (worm.target != null && worm.target <= yMax) {
+      b.segment(x0, Y(worm.target), x1, Y(worm.target), MAGENTA, 1, '4 3');
+      b.textFill(x0 + 3, Y(worm.target) + 3, 'Target ' + worm.target, 7.5, true, MAGENTA);
+    }
+    worm.series.forEach(function (sr) {
+      var col = sr.color || NAVY;
+      b.polyline(sr.points.map(function (pt) { return { x: X(pt.x), y: Y(pt.y) }; }), col, 1.7);
+      (sr.wickets || []).forEach(function (pt) { b.circle(X(pt.x), Y(pt.y), 2.4, null, MAGENTA, 1); });
+    });
+    for (var ov = 0; ov <= maxX; ov += (maxX > 24 ? 5 : maxX > 12 ? 2 : 1)) {
+      b.text(X(ov) - textWidth(String(ov), 7) / 2, baseY - 10, String(ov), 7, false);
+    }
+    b.text(x0, baseY - 21, 'Overs', 7.5, false);
+    var lx = x0 + 40;
+    worm.series.forEach(function (sr) {
+      var col = sr.color || NAVY;
+      b.fillRect(lx, baseY - 17, 12, 4, col);
+      var nm = truncateToWidth(sr.name, 130, 7.5);
+      b.text(lx + 15, baseY - 20, nm, 7.5, false);
+      lx += 15 + textWidth(nm, 7.5) + 16;
+    });
+    b.y = baseY - labelH;
+  }
+
+  function drawWheel(b, cx, cy, R, shots, color) {
+    b.circle(cx, cy, R, '#90A4AE', '#F7FAF5', 1);
+    b.circle(cx, cy, R * 0.62, LIGHT_LINE, null, 0.6);
+    b.fillRect(cx - R * 0.07, cy + R * 0.26, R * 0.14, R * 0.52, '#EDE3C8');
+    (shots || []).forEach(function (sh) {
+      var a = (sh.angle * Math.PI) / 180;
+      var ex = cx + R * sh.frac * Math.sin(a), ey = cy + R * sh.frac * Math.cos(a);
+      var col = sh.runs >= 6 ? MAGENTA : sh.runs >= 4 ? (color || NAVY) : GREY;
+      b.segment(cx, cy, ex, ey, col, sh.boundary ? 1.5 : 0.9);
+      b.circle(ex, ey, 1.7, null, col, 1);
+    });
+    b.circle(cx, cy, 2, null, NAVY, 1);
+  }
+
+  function drawWagon(b, wagon, color, teamName) {
+    if (!wagon) return;
+    var R = 88;
+    b.ensure(R * 2 + 60);
+    b.section('Wagon wheels — ' + teamName, color);
+    // Team wheel + summary
+    var cy = b.y - R - 6;
+    drawWheel(b, LEFT + R + 8, cy, R, wagon.team.shots, color);
+    var tx = LEFT + R * 2 + 26;
+    b.textFill(tx, cy + R - 14, truncateToWidth(teamName + ' — all batters', RIGHT - tx, 10), 10, true, NAVY);
+    wrapText(wagon.team.summary, RIGHT - tx, 8.5).forEach(function (ln, i) {
+      b.text(tx, cy + R - 28 - i * 11, ln, 8.5, false);
+    });
+    b.text(tx, cy + R - 28 - 3 * 11 - 6, 'Magenta = six · team colour = four · grey = runs', 7.5, false);
+    b.y = cy - R - 10;
+    // Per-batter wheels, two per row
+    var batters = wagon.batters || [];
+    for (var i = 0; i < batters.length; i += 2) {
+      var r2 = 56;
+      b.ensure(r2 * 2 + 40);
+      var rowCy = b.y - r2 - 4;
+      [0, 1].forEach(function (k) {
+        var bt = batters[i + k];
+        if (!bt) return;
+        var cx = LEFT + (k === 0 ? 70 : 330);
+        drawWheel(b, cx, rowCy, r2, bt.shots, color);
+        var cap = truncateToWidth(bt.name, 170, 8.5);
+        b.text(cx - textWidth(cap, 8.5) / 2, rowCy - r2 - 12, cap, 8.5, true);
+        var sum = truncateToWidth(bt.summary, 240, 7);
+        b.text(cx - textWidth(sum, 7) / 2, rowCy - r2 - 22, sum, 7, false);
+      });
+      b.y = rowCy - r2 - 28;
+    }
+  }
+
+  function drawCommentary(b, rows, color) {
+    if (!rows || !rows.length) return;
+    b.section('Ball-by-ball commentary', color);
+    rows.forEach(function (r) {
+      if (r.kind === 'overEnd') {
+        b.ensure(14);
+        b.fillRect(LEFT, b.y + 2, CONTENT_W, 12.5, '#EEF2F8');
+        b.text(LEFT + 4, b.y - 7.5, truncateToWidth(r.text, CONTENT_W - 60, 8), 8, true);
+        if (r.score) b.textRight(RIGHT - 4, b.y - 7.5, r.score, 8, true);
+        b.y -= 14;
+        return;
+      }
+      var label = r.label || '';
+      var lines = wrapText(r.text, CONTENT_W - 74, 8);
+      lines.forEach(function (ln, li) {
+        b.ensure(10.5);
+        if (li === 0) {
+          if (r.kind === 'revision') b.textFill(LEFT, b.y - 8, label, 8, true, MAGENTA);
+          else b.text(LEFT, b.y - 8, label, 8, true);
+        }
+        if (r.kind === 'revision') b.textFill(LEFT + 34, b.y - 8, ln, 8, true, MAGENTA);
+        else b.text(LEFT + 34, b.y - 8, ln, 8, false);
+        if (li === 0 && r.score) b.textRight(RIGHT, b.y - 8, r.score, 8, false);
+        b.y -= 10.5;
+      });
+    });
+  }
+
+  var PARTNERSHIP_COLS = [
+    { title: 'Wicket', x: 0, w: 62, align: 'left' },
+    { title: 'Pair', x: 66, w: 232, align: 'left' },
+    { title: 'Runs', x: 302, w: 44, align: 'right' },
+    { title: 'Balls', x: 350, w: 44, align: 'right' },
+    { title: 'RR', x: 398, w: 44, align: 'right' },
+    { title: 'Score', x: 446, w: 77, align: 'right' }
+  ];
+  var MVP_COLS = [
+    { title: '#', x: 0, w: 24, align: 'left' },
+    { title: 'Player', x: 28, w: 150, align: 'left' },
+    { title: 'Team', x: 182, w: 118, align: 'left' },
+    { title: 'Bat', x: 304, w: 34, align: 'right' },
+    { title: 'Bowl', x: 342, w: 38, align: 'right' },
+    { title: 'Field', x: 384, w: 38, align: 'right' },
+    { title: 'Bonus', x: 426, w: 44, align: 'right' },
+    { title: 'Total', x: 474, w: 49, align: 'right' }
+  ];
+
   function layoutScorecard(model) {
     var b = new Builder();
-    if (model.tournamentName) b.line(truncateToWidth(model.tournamentName, CONTENT_W, 16), 16, true, 1);
-    if (model.matchTitle) b.line(truncateToWidth(model.matchTitle, CONTENT_W, 13), 13, true, 1);
-    if (model.metaLine) b.line(model.metaLine, 9.5, false, 2);
-    // Team colour strip: each team's chip + name in its colour.
-    if (model.teamAColor || model.teamBColor) {
-      b.ensure(18);
-      var stripBase = b.y - 11, halfW = CONTENT_W / 2;
-      if (model.teamAName) {
-        b.avatarChip(LEFT, stripBase, teamInitialsPdf(model.teamAName), model.teamAColor, 20);
-        b.text(LEFT + 24, stripBase, truncateToWidth(model.teamAName, halfW - 28, 10), 10, true);
-      }
-      if (model.teamBName) {
-        b.avatarChip(LEFT + halfW, stripBase, teamInitialsPdf(model.teamBName), model.teamBColor, 20);
-        b.text(LEFT + halfW + 24, stripBase, truncateToWidth(model.teamBName, halfW - 28, 10), 10, true);
-      }
-      b.y -= 18;
+    // Hero band: hub gradient with white text.
+    var heroH = 92;
+    b.ensure(heroH + 10);
+    b.heroBand(b.y, heroH);
+    var hy = b.y - 22;
+    if (model.tournamentName) { b.textFill(LEFT + 14, hy, truncateToWidth(model.tournamentName, CONTENT_W - 28, 15), 15, true, '#FFFFFF'); hy -= 19; }
+    if (model.matchTitle) { b.textFill(LEFT + 14, hy, truncateToWidth(model.matchTitle, CONTENT_W - 28, 12.5), 12.5, true, '#FFFFFF'); hy -= 16; }
+    if (model.metaLine) { b.textFill(LEFT + 14, hy, truncateToWidth(model.metaLine, CONTENT_W - 28, 9), 9, false, '#DCE6F5'); hy -= 14; }
+    // Team chips inside the hero
+    var halfW = CONTENT_W / 2;
+    if (model.teamAName) {
+      b.avatarChip(LEFT + 14, hy - 2, teamInitialsPdf(model.teamAName), model.teamAColor, 22);
+      b.textFill(LEFT + 41, hy - 2, truncateToWidth(model.teamAName, halfW - 48, 10), 10, true, '#FFFFFF');
     }
-    b.rule(b.y + 4, 1.1); b.y -= 6;
-    if (model.statusLine) b.wrapped(model.statusLine, 11, true, 2);
-    if (model.momLine) b.wrapped(model.momLine, 10.5, true, 4);
+    if (model.teamBName) {
+      b.avatarChip(LEFT + halfW, hy - 2, teamInitialsPdf(model.teamBName), model.teamBColor, 22);
+      b.textFill(LEFT + halfW + 27, hy - 2, truncateToWidth(model.teamBName, halfW - 34, 10), 10, true, '#FFFFFF');
+    }
+    b.y -= heroH + 8;
+    // Result banner
+    if (model.statusLine) {
+      b.ensure(24);
+      b.fillRect(LEFT, b.y + 3, CONTENT_W, 21, '#FCE4EC');
+      b.fillRect(LEFT, b.y + 3, 4, 21, MAGENTA);
+      b.textFill(LEFT + 10, b.y - 11, truncateToWidth(model.statusLine, CONTENT_W - 18, 10.5), 10.5, true, '#880E4F');
+      b.y -= 24;
+    }
+    if (model.momLine) {
+      b.ensure(16);
+      b.avatarChip(LEFT, b.y - 9, 'MoM', MAGENTA, 26);
+      b.text(LEFT + 31, b.y - 9, truncateToWidth(model.momLine, CONTENT_W - 31, 10), 10, true);
+      b.y -= 16;
+    }
 
     if (!model.innings || !model.innings.length) {
       b.line('This match has not started yet.', 10.5, false, 4);
     }
     (model.innings || []).forEach(function (inn) {
-      b.spacer(6);
-      b.ensure(20);
-      var titleX = LEFT;
-      if (inn.color) { b.fillRect(LEFT, b.y - 1, 4, 14, inn.color); titleX = LEFT + 9; }
-      b.text(titleX, b.y - 12, truncateToWidth(inn.title, CONTENT_W - 150 - (titleX - LEFT), 12), 12, true);
-      b.textRight(RIGHT, b.y - 12, inn.scoreLine || '', 12, true);
-      b.y -= 12 * 1.4 + 2;
+      b.section(inn.title + '  —  ' + (inn.scoreLine || ''), inn.color);
+      if (inn.revisedNote) {
+        b.ensure(13);
+        b.textFill(LEFT, b.y - 9, truncateToWidth(inn.revisedNote, CONTENT_W, 9), 9, true, MAGENTA);
+        b.y -= 13;
+      }
       b.line('Batting', 10, true, 1);
       b.table(BATTING_COLS, (inn.batting || []).map(function (r) {
         return [r.name, r.dismissal, r.runs, r.balls, r.fours, r.sixes, r.sr];
       }), (inn.batting || []).map(function (r) {
         return r.initials ? { initials: r.initials, color: r.color || inn.color } : null;
-      }));
+      }), { headerColor: inn.color });
       if (inn.extrasLine) b.wrapped(inn.extrasLine, 9.5, false, 1);
       if (inn.totalLine) b.line(inn.totalLine, 10, true, 1);
       if (inn.didNotBatLine) b.wrapped(inn.didNotBatLine, 9, false, 2);
@@ -474,12 +840,49 @@
         return [r.name, r.overs, r.maidens, r.runs, r.wickets, r.econ];
       }), (inn.bowling || []).map(function (r) {
         return r.initials ? { initials: r.initials, color: r.color } : null;
-      }));
+      }), { headerColor: inn.bowlingColor || inn.color });
+
+      if (inn.partnerships) {
+        b.section('Partnerships', inn.color);
+        b.table(PARTNERSHIP_COLS, inn.partnerships.map(function (r) {
+          return [r.wicket, r.pair, r.runs, r.balls, r.rr, r.score];
+        }), null, { headerColor: inn.color });
+      }
+      if (inn.milestones) {
+        b.section('Milestones', inn.color);
+        inn.milestones.forEach(function (line) {
+          var lines = wrapText(line, CONTENT_W - 16, 9);
+          lines.forEach(function (ln, li) {
+            b.ensure(12);
+            if (li === 0) b.circle(LEFT + 4, b.y - 6, 2.6, null, MAGENTA, 1);
+            b.text(LEFT + 13, b.y - 9, ln, 9, false);
+            b.y -= 12;
+          });
+        });
+      }
+      drawManhattan(b, inn.manhattan, inn.color, inn.title.split(' — ')[0]);
+      drawWagon(b, inn.wagon, inn.color, inn.title.split(' — ')[0]);
+      drawCommentary(b, inn.commentary, inn.color);
     });
 
+    drawWorm(b, model.worm);
+
+    if (model.superOverLines && model.superOverLines.length) {
+      b.section('Super over', MAGENTA);
+      model.superOverLines.forEach(function (line) { b.wrapped(line, 9.5, true, 1); });
+      if (model.statusLine) b.wrapped(model.statusLine, 9.5, false, 2);
+    }
+
+    if (model.mvpRows) {
+      b.section('Impact points — MVP table', NAVY);
+      b.table(MVP_COLS, model.mvpRows.map(function (r) {
+        return [r.rank, r.name, r.team, r.bat, r.bowl, r.field, r.bonus, r.total];
+      }), null, { headerColor: NAVY });
+      b.wrapped('Impact points: batting + bowling + fielding + bonus, the same scoring that picks the Man of the Match. Super-over balls never count.', 8, false, 2);
+    }
+
     if (model.playingXIs && model.playingXIs.length) {
-      b.spacer(8);
-      b.line('Playing XIs', 11, true, 2);
+      b.section('Playing XIs', NAVY);
       model.playingXIs.forEach(function (xi) {
         var xiColor = normalizeHexPdf(xi.color);
         if (xiColor) {
@@ -568,7 +971,11 @@
     _textOn: textOnPdf,
     _normalizeHex: normalizeHexPdf,
     _textWidth: textWidth,
-    _truncateToWidth: truncateToWidth
+    _truncateToWidth: truncateToWidth,
+    _partnershipRowsOf: partnershipRowsOf,
+    _milestoneLinesOf: milestoneLinesOf,
+    _commentaryRowsOf: commentaryRowsOf,
+    _wagonOf: wagonOf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Pdf = api;

@@ -576,3 +576,22 @@ th, td { padding: .45rem .5rem; }
 .btn-lang:hover { background: var(--header-btn-hover); }
 html[lang="bn"] body { line-height: 1.6; }
 html[lang="bn"] .hero-stat-label, html[lang="bn"] .countdown-unit { letter-spacing: 0; text-transform: none; }
+
+/* SVG icons (v9.24.0): inline currentColor glyphs replacing emoji. */
+.ic { display: inline-block; vertical-align: -.18em; flex: none; }
+h1 .ic, h2 .ic, h3 .ic, h4 .ic { margin-right: .35rem; color: var(--brand); }
+.btn .ic, .btn-nav .ic { margin-right: .35rem; }
+.badge .ic { vertical-align: -.12em; margin-right: .2rem; }
+.match-meta .ic, .small .ic { color: var(--muted); }
+.result-banner .ic { color: var(--brand); }
+.milestone-banner .ic { margin-right: .4rem; }
+.record-card h3 .ic { color: var(--brand); }
+.ic-live { color: var(--brand); }
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { padding-right: 2.6rem; width: 100%; box-sizing: border-box; }
+.pw-toggle { position: absolute; right: .35rem; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: var(--muted); padding: .3rem; line-height: 0; }
+.pw-toggle:hover { color: var(--ink); }
+.pw-toggle .ic { margin: 0; }
+.xi-over { color: var(--danger); font-weight: 700; }
+.xi-status { margin: .4rem 0; }
+.group-badge { background: var(--accent-soft-bg); }

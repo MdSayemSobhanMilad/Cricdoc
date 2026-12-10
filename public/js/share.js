@@ -20,6 +20,10 @@
 (function (global) {
   'use strict';
 
+  var Icons = (typeof module !== 'undefined' && module.exports)
+    ? require('./icons.js') : global.Icons;
+  function ic(name, opts) { return Icons ? Icons.icon(name, opts) : ''; }
+
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -51,9 +55,9 @@
     info = info || {};
     var lines = [];
     var title = info.title || 'CricMan match';
-    if (info.status === 'live') lines.push('🔴 LIVE — ' + title);
-    else if (info.status === 'completed' && info.resultText) lines.push('🏆 ' + info.resultText);
-    else lines.push('🏏 ' + title);
+    if (info.status === 'live') lines.push('LIVE — ' + title);
+    else if (info.status === 'completed' && info.resultText) lines.push(info.resultText);
+    else lines.push(title);
     (info.innings || []).forEach(function (inn) {
       if (!inn || !inn.team) return;
       lines.push(inn.team + ' ' + inn.runs + '/' + inn.wickets + ' (' + inn.overs + ' ov)');
@@ -366,7 +370,7 @@
         ? 'Anyone with this link watches the score update live — no account needed. Show the QR code at the ground and spectators are in.'
         : 'Anyone with this link can open the scorecard — no account needed.')
       : 'Local mode: this link opens the match on this device and browser only. Run CricMan in server mode and the same link follows live on every phone.';
-    return '<div class="card share-card no-print" id="share-card"><h3>📲 Share this match</h3>' +
+    return '<div class="card share-card no-print" id="share-card"><h3>' + ic('share') + 'Share this match</h3>' +
       '<div class="share-grid">' +
       '<div class="share-qr">' + qrSvg(url, { label: 'QR code linking to this match on CricMan' }) +
       '<p class="small muted share-qr-cap">Scan to ' + (live ? 'follow live' : 'open the scorecard') + '</p></div>' +
@@ -396,7 +400,7 @@
     var live = opts.status === 'live';
     return '<div class="card share-strip no-print">' +
       '<div class="share-strip-qr">' + qrSvg(url, { label: 'QR code linking to this match on CricMan' }) + '</div>' +
-      '<div class="share-strip-main"><strong>📲 ' + (live ? 'Spectators: scan to follow live' : 'Share this match') + '</strong>' +
+      '<div class="share-strip-main"><strong>' + ic('share') + (live ? 'Spectators: scan to follow live' : 'Share this match') + '</strong>' +
       '<p class="small muted">' + (opts.isServer
         ? 'The QR code opens this match\'s public scorecard — no account needed.'
         : 'Local mode: the link works on this device/browser only (server mode shares it to every phone).') + '</p>' +

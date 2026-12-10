@@ -341,16 +341,16 @@
   }
 
   var CATEGORIES = [
-    { id: 'highestTeamTotal', list: 'teamTotals', icon: '🏟️', title: 'Highest team total', kind: 'team' },
-    { id: 'highestScore', list: 'individualScores', icon: '🏏', title: 'Highest individual score', kind: 'player' },
-    { id: 'bestBowling', list: 'bowlingFigures', icon: '🎯', title: 'Best bowling figures', kind: 'player' },
-    { id: 'fastestFifty', list: 'fastestFifties', icon: '⚡', title: 'Fastest fifty', kind: 'player' },
-    { id: 'fastestHundred', list: 'fastestHundreds', icon: '💯', title: 'Fastest hundred', kind: 'player' },
-    { id: 'mostSixesInnings', list: 'sixesInnings', icon: '🚀', title: 'Most sixes in an innings', kind: 'player' },
-    { id: 'mostSixesOverall', list: 'sixesOverall', icon: '👑', title: 'Most sixes overall', kind: 'overall' },
-    { id: 'mostFoursInnings', list: 'foursInnings', icon: '🎯', title: 'Most fours in an innings', kind: 'player' },
-    { id: 'mostTeamSixes', list: 'teamSixes', icon: '💥', title: 'Most sixes by a team in an innings', kind: 'team' },
-    { id: 'lowestTeamTotal', list: 'lowestTeamTotals', icon: '📉', title: 'Lowest completed total', kind: 'team' }
+    { id: 'highestTeamTotal', list: 'teamTotals', icon: 'stadium', title: 'Highest team total', kind: 'team' },
+    { id: 'highestScore', list: 'individualScores', icon: 'bat', title: 'Highest individual score', kind: 'player' },
+    { id: 'bestBowling', list: 'bowlingFigures', icon: 'target', title: 'Best bowling figures', kind: 'player' },
+    { id: 'fastestFifty', list: 'fastestFifties', icon: 'bolt', title: 'Fastest fifty', kind: 'player' },
+    { id: 'fastestHundred', list: 'fastestHundreds', icon: 'hundred', title: 'Fastest hundred', kind: 'player' },
+    { id: 'mostSixesInnings', list: 'sixesInnings', icon: 'rocket', title: 'Most sixes in an innings', kind: 'player' },
+    { id: 'mostSixesOverall', list: 'sixesOverall', icon: 'crown', title: 'Most sixes overall', kind: 'overall' },
+    { id: 'mostFoursInnings', list: 'foursInnings', icon: 'target', title: 'Most fours in an innings', kind: 'player' },
+    { id: 'mostTeamSixes', list: 'teamSixes', icon: 'burst', title: 'Most sixes by a team in an innings', kind: 'team' },
+    { id: 'lowestTeamTotal', list: 'lowestTeamTotals', icon: 'chartDown', title: 'Lowest completed total', kind: 'team' }
   ];
 
   function categoryById(id) {

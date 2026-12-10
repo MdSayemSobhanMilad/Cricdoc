@@ -257,7 +257,7 @@ test('PDF bytes draw colour chips, bars and initials', function () {
   ok(text.includes('(ROY)'), 'team strip initials missing for Royals');
 });
 
-test('legacy PDF model without colours still builds (no strip)', function () {
+test('legacy PDF model without colours still builds (hero chips use fallback colour)', function () {
   const st = stateWithBalls();
   const m = Pdf.assembleScorecardModel({
     matchTitle: 'Tigers vs Royals', teamAName: 'Tigers', teamBName: 'Royals',
@@ -270,7 +270,7 @@ test('legacy PDF model without colours still builds (no strip)', function () {
   const text = Buffer.from(Pdf.buildScorecardPdf(m)).toString('latin1');
   ok(text.startsWith('%PDF-1.4') && text.includes('%%EOF'), 'legacy PDF broken');
   ok(text.includes('(AO)'), 'initials chip missing on legacy model');
-  ok(!text.includes('(TIG)'), 'team strip drawn without colours');
+  ok(text.includes('(TIG)'), 'hero team chip missing on legacy model');
 });
 
 /* --- UI wiring --- */

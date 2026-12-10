@@ -192,5 +192,114 @@ test('filename: sanitized scorecard name', () => {
   ok(/^scorecard-a-xi-vs-b-c-\d{4}-\d{2}-\d{2}\.pdf$/.test(f), 'unsafe chars stripped: ' + f);
 });
 
+/* --- v9.24.0: colourful, analysis-complete scorecard --- */
+
+function richModel() {
+  return Pdf.assembleScorecardModel({
+    tournamentName: 'Fronture Cup', matchTitle: 'Red Tigers vs Blue Sharks',
+    teamAName: 'Red Tigers', teamBName: 'Blue Sharks',
+    teamAColor: '#C62828', teamBColor: '#1565C0',
+    venue: 'Dhaka Turf', date: '2026-12-16', status: 'completed',
+    resultText: 'Red Tigers won the super over',
+    mom: { name: 'A. Rahman', teamName: 'Red Tigers', points: 112, auto: true },
+    playerNames: { a1: 'A. Rahman' },
+    generatedAt: '10 Dec 2026, 4:00 PM',
+    innings: [
+      { battingTeamName: 'Red Tigers', battingTeamColor: '#C62828', bowlingTeamColor: '#1565C0',
+        summary: sampleSummary(),
+        battingCard: [{ name: 'A. Rahman', dismissal: 'c B1 b B2', runs: 72, balls: 41, fours: 8, sixes: 3, strikeRate: 175.6, out: true }],
+        bowlingCard: [{ name: 'B2', overs: '4.0', maidens: 0, runs: 38, wickets: 2, economy: 9.5 }],
+        didNotBat: ['D. Sen'],
+        partnerships: [
+          { wicket: 1, batters: [{ name: 'A. Rahman', runs: 40, balls: 22 }, { name: 'B. Karim', runs: 18, balls: 12 }],
+            runs: 62, balls: 36, runRate: 10.33, startScore: 0, endScore: 62, endOvers: '6.0', wicketsAtEnd: 1 },
+          { wicket: 2, batters: [{ name: 'A. Rahman', runs: 32, balls: 19 }, { name: 'C. Das', runs: 44, balls: 20 }],
+            runs: 80, balls: 42, runRate: 11.43, startScore: 62, endScore: 142, endOvers: '13.0', wicketsAtEnd: 2 }
+        ],
+        milestones: [
+          { label: 'Fifty for A. Rahman', detail: '52 off 30 balls', ballLabel: '8.2' },
+          { label: 'HAT-TRICK for B3!', detail: 'Three wickets in three balls', ballLabel: '15.3' }
+        ],
+        manhattan: { overs: [
+          { over: 1, runs: 12, wickets: 0, cumulativeRuns: 12, cumulativeLegalBalls: 6 },
+          { over: 2, runs: 18, wickets: 1, cumulativeRuns: 30, cumulativeLegalBalls: 12 },
+          { over: 3, runs: 9, wickets: 0, cumulativeRuns: 39, cumulativeLegalBalls: 18 }
+        ], maxOverRuns: 18, wicketFalls: [{ oversFloat: 2, cumulativeRuns: 30 }] },
+        wagon: { totalShots: 3,
+          team: { shots: [
+            { angle: 45, frac: 1, runs: 4, boundary: true },
+            { angle: 90, frac: 1, runs: 6, boundary: true },
+            { angle: 270, frac: 0.46, runs: 1, boundary: false }
+          ], summary: { shots: 3, runs: 11, fours: 1, sixes: 1, topZone: { label: 'Point', runs: 6 } } },
+          byBatter: [{ playerId: 'a1', name: 'A. Rahman',
+            shots: [{ angle: 45, frac: 1, runs: 4, boundary: true }],
+            summary: { shots: 1, runs: 4, fours: 1, sixes: 0, topZone: null } }] },
+        commentary: [
+          { type: 'ball', ballLabel: '0.1', text: '0.1 — B2 to A. Rahman, FOUR through cover', scoreAfter: { runs: 4, wickets: 0 } },
+          { type: 'ball', ballLabel: '0.2', text: '0.2 — B2 to A. Rahman, no run', scoreAfter: { runs: 4, wickets: 0 } },
+          { type: 'revision', text: 'Rain revision — target now 150 in 16 overs', scoreAfter: { runs: 4, wickets: 0 } },
+          { type: 'overEnd', overNumber: 1, text: 'End of over 1: Red Tigers 12/0', scoreAfter: { runs: 12, wickets: 0 } }
+        ] },
+      { battingTeamName: 'Red Tigers', superOver: true, superOverRound: 1,
+        battingTeamColor: '#C62828', bowlingTeamColor: '#1565C0',
+        summary: sampleSummary({ runs: 12, wickets: 1, overs: '1.0', fallOfWickets: [] }),
+        battingCard: [{ name: 'A. Rahman', dismissal: 'not out', runs: 12, balls: 4, fours: 1, sixes: 1, strikeRate: 300, out: false }],
+        bowlingCard: [], didNotBat: [] }
+    ],
+    worm: { target: 187, series: [
+      { name: 'Red Tigers', color: '#C62828', points: [{ x: 0, y: 0 }, { x: 1, y: 12 }, { x: 2, y: 30 }, { x: 3, y: 39 }],
+        wickets: [{ x: 2, y: 30 }] }
+    ] },
+    mvpRows: [
+      { name: 'A. Rahman', teamName: 'Red Tigers', batting: 90, bowling: 0, fielding: 10, bonus: 12, total: 112 },
+      { name: 'B3', teamName: 'Blue Sharks', batting: 5, bowling: 60, fielding: 0, bonus: 0, total: 65 }
+    ],
+    playingXIs: [{ teamName: 'Red Tigers', color: '#C62828', players: ['A. Rahman', 'B. Karim'] }]
+  });
+}
+
+test('rich model: analysis sections assemble from derived data', () => {
+  const m = richModel();
+  eq(m.innings[0].partnerships.length, 2);
+  ok(m.innings[0].partnerships[0].pair.includes('A. Rahman 40 (22)'), 'pair line');
+  eq(m.innings[0].partnerships[0].score, '62/1 (6.0 ov)');
+  ok(m.innings[0].milestones[0].includes('Fifty for A. Rahman'), 'milestone line');
+  eq(m.innings[0].manhattan.overs.length, 3);
+  eq(m.innings[0].wagon.batters.length, 1);
+  eq(m.innings[0].commentary[2].label, 'Rain');
+  eq(m.mvpRows[0].total, '112');
+  eq(m.superOverLines.length, 1);
+  ok(m.worm.series[0].points.length === 4);
+});
+
+test('rich PDF: every analysis section renders with colour, multi-page, valid xref', () => {
+  const bytes = Pdf.buildScorecardPdf(richModel());
+  assertXrefValid(bytes);
+  const s = latin1(bytes);
+  ['Partnerships', 'Milestones', 'Manhattan', 'Wagon wheels', 'Ball-by-ball commentary',
+   'Worm', 'Impact points', 'Super over', 'Playing XIs', 'Fifty for A. Rahman',
+   'FOUR through cover', 'End of over 1'].forEach(t => ok(s.includes(t), 'missing section: ' + t));
+  ok(s.includes('0.78 0.16 0.16 rg'), 'team colour fill drawn (red)');
+  ok(s.includes('Target 187'), 'worm target label');
+  ok(pageCount(bytes) >= 2, 'rich scorecard paginates');
+  ok(!bytes.includes(0xF0), 'no UTF-8 emoji lead byte in rich PDF');
+});
+
+test('legacy innings without analysis omit sections cleanly', () => {
+  const m = Pdf.assembleScorecardModel({
+    matchTitle: 'A vs B', teamAName: 'A', teamBName: 'B',
+    innings: [{ battingTeamName: 'A', summary: sampleSummary(),
+      battingCard: [{ name: 'P1', dismissal: 'not out', runs: 5, balls: 3, fours: 0, sixes: 0, strikeRate: 166.7, out: false }],
+      bowlingCard: [], didNotBat: [] }],
+    generatedAt: '10 Dec 2026, 4:00 PM'
+  });
+  eq(m.innings[0].partnerships, null);
+  eq(m.innings[0].wagon, null);
+  eq(m.mvpRows, null);
+  const s = latin1(Pdf.buildScorecardPdf(m));
+  ok(!s.includes('Wagon wheels'), 'wagon section leaked into legacy PDF');
+  ok(s.includes('Batting'), 'core scorecard still renders');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

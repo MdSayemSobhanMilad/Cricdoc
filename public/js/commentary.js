@@ -32,6 +32,10 @@
 (function (global) {
   'use strict';
 
+  var Icons = (typeof module !== 'undefined' && module.exports)
+    ? require('./icons.js') : global.Icons;
+  function ic(name, opts) { return Icons ? Icons.icon(name, opts) : ''; }
+
   var ScoringRef = null;
   if (typeof module !== 'undefined' && module.exports) {
     try { ScoringRef = require('./scoring.js'); } catch (e) { ScoringRef = null; }
@@ -141,7 +145,7 @@
         target = b.target; oversLimit = b.oversLimit;
         var snap = b.revisedTarget || {};
         entries.push({ type: 'revision', overNumber: Math.floor(legalBefore / 6) + 1,
-          text: '🌧 Rain revision — target now ' + b.target + ' in ' +
+          text: 'Rain revision — target now ' + b.target + ' in ' +
             (snap.revisedOvers != null ? snap.revisedOvers : b.oversLimit) + ' overs' +
             (snap.par != null ? ' (par ' + snap.par + ')' : '') + '. ' +
             teamName + ' are ' + teamRuns + '/' + wickets + ' (' + oversString(legalBefore) + ' ov).',
@@ -354,14 +358,14 @@
     return cls;
   }
   function entryRowHTML(e) {
-    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'revision' ? '🌧' : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End'));
+    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'revision' ? 'Rain' : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End'));
     var score = e.scoreAfter ? e.scoreAfter.runs + '/' + e.scoreAfter.wickets : '';
     // The row already carries the ball label as a chip, so drop the
     // "0.1 — " prefix from the visible text (entry.text keeps it
     // for the latest-line strip and plain-text use).
     var display = e.type === 'ball' ? e.text.replace(/^[^—]+— /, '') : e.text;
     return '<li class="commentary-line ' + entryClass(e) + '">' +
-      '<span class="commentary-ball">' + esc(label) + '</span>' +
+      '<span class="commentary-ball">' + (e.type === 'revision' ? ic('rain', { size: 12 }) + ' ' : '') + esc(label) + '</span>' +
       '<span class="commentary-text">' + esc(display) + '</span>' +
       (score ? '<span class="commentary-score">' + esc(score) + '</span>' : '') + '</li>';
   }

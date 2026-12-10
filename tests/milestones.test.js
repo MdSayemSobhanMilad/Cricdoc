@@ -306,7 +306,8 @@ test('UI wiring: script load order, scorecard/Stats/scoring hooks, token-only st
   has(app, 'Milestones.bannersHTML(state', 'scorecard banners hook');
   has(app, 'Milestones.milestonesHTML(state', 'scorecard milestones list hook');
   has(app, 'Milestones.tournamentMilestones(t, matches, scores', 'Stats milestones hook');
-  has(app, '🎉 Milestones', 'Stats card heading');
+  has(app, "ic('sparkles')", 'Stats card heading icon');
+  has(app, 'Milestones</h3>', 'Stats card heading');
   const css = fs.readFileSync(path.join(root, 'public/css/styles.css'), 'utf8');
   const block = css.slice(css.indexOf('/* milestones (FR-STA-14'), css.indexOf('@media (max-width: 420px)'));
   ok(block.indexOf('.milestone-banner') !== -1, 'banner styles present');

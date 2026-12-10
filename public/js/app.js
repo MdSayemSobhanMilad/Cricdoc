@@ -29,6 +29,7 @@
   function langStorage() { try { return window.localStorage; } catch (e) { return null; } }
   var lang = I18n ? I18n.loadLang(langStorage()) : 'en';
   function T(key, vars) { return I18n ? I18n.t(lang, key, vars) : key; }
+  function ic(name, opts) { return Icons.icon(name, opts); }
   function num(v) { return I18n ? I18n.digits(v, lang) : String(v == null ? '' : v); }
   function applyLangAttrs() {
     if (!I18n) return;
@@ -149,7 +150,7 @@
   function statusBadge(status) {
     return '<span class="badge badge-' + esc(status) + '">' + esc(I18n ? I18n.statusLabel(lang, status) : status) + '</span>';
   }
-  function ballTypeIcon(bt) { return bt === 'red' ? '🔴' : bt === 'pink' ? '🩷' : '⚪'; }
+  function ballTypeIcon(bt) { return ic('ball', { size: 13, color: bt === 'red' ? '#C62828' : bt === 'pink' ? '#EC407A' : '#FAFAFA', label: (bt || 'white') + ' ball' }); }
 
   function toast(msg, type) {
     var root = $('#toast-root');
@@ -247,6 +248,8 @@
   function buildScorecardPdfModel(t, m) {
     var score = Storage.loadScore(m.id);
     var innings = [];
+    var names = playerNamesMap(t);
+    var wormSeries = [];
     if (score && score.innings) {
       score.innings.forEach(function (inn) {
         var state = replayInnings(t, m, inn);
@@ -255,13 +258,44 @@
           return !batCard.some(function (b) { return b.playerId === pid; });
         }).map(function (pid) { return playerName(t, pid); });
         var bowlTeamId = inn.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
+        var isSO = Scoring.isSuperOverInnings(inn);
+        var series = Charts.overSeries(state);
+        var wagon = WagonWheel.wagonData(state);
+        wagon.byBatter.forEach(function (b) { b.name = playerName(t, b.playerId); });
         innings.push({ battingTeamName: teamName(t, inn.battingTeamId),
           battingTeamColor: teamColor(t, inn.battingTeamId),
           bowlingTeamColor: teamColor(t, bowlTeamId),
-          superOver: Scoring.isSuperOverInnings(inn), superOverRound: inn.superOverRound || null,
+          superOver: isSO, superOverRound: inn.superOverRound || null,
           summary: Scoring.summary(state), battingCard: batCard,
-          bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat });
+          bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat,
+          partnerships: Partnerships.computePartnerships(state, names),
+          milestones: Milestones.computeInningsMilestones(state, names, { teamName: teamName(t, inn.battingTeamId) }).events,
+          manhattan: series,
+          wagon: wagon,
+          commentary: Commentary.commentaryEntries(state, names, { teamName: teamName(t, inn.battingTeamId) }) });
+        if (!isSO) {
+          var pts = [{ x: 0, y: 0 }];
+          series.overs.forEach(function (o) { pts.push({ x: o.cumulativeLegalBalls / 6, y: o.cumulativeRuns }); });
+          wormSeries.push({ name: teamName(t, inn.battingTeamId), color: teamColor(t, inn.battingTeamId),
+            points: pts, wickets: series.wicketFalls.map(function (w) { return { x: w.oversFloat, y: w.cumulativeRuns }; }) });
+        }
       });
+    }
+    var wormTarget = null;
+    if (score && score.innings && score.innings[1]) {
+      var s2 = Scoring.summary(replayInnings(t, m, score.innings[1]));
+      wormTarget = s2.target != null ? s2.target : null;
+    }
+    var mvpRows = null;
+    if (score) {
+      var impact = Stats.computeMatchImpact(m, score, statsCtx(t, m));
+      if (impact.ranked && impact.ranked.length) {
+        mvpRows = impact.ranked.slice(0, 12).map(function (e) {
+          return { name: e.name, teamName: e.teamName || teamName(t, e.teamId),
+            batting: e.points.batting, bowling: e.points.bowling,
+            fielding: e.points.fielding, bonus: e.points.bonus, total: e.total };
+        });
+      }
     }
     var mom = null;
     if (m.result && m.result.mom) {
@@ -283,7 +317,9 @@
       teamAColor: teamColor(t, m.teamAId), teamBColor: teamColor(t, m.teamBId),
       venue: m.venue || '', date: (m.date || '') + (schedTime(m) ? ' · ' + schedTime(m) : ''), status: m.status,
       resultText: m.result ? m.result.text : null, mom: mom,
-      innings: innings, playingXIs: xis, playerNames: playerNamesMap(t),
+      innings: innings, playingXIs: xis, playerNames: names,
+      worm: wormSeries.length ? { series: wormSeries, target: wormTarget } : null,
+      mvpRows: mvpRows,
       generatedAt: new Date()
     });
   }
@@ -432,7 +468,7 @@
     var pts = entry ? entry.total : mom.points;
     var detail = entry ? entry.detail : ((mom.breakdown && mom.breakdown.detail) || []);
     var teamId = entry ? entry.teamId : null;
-    var html = '<div class="card"><h2>🏆 Man of the Match</h2>' +
+    var html = '<div class="card"><h2>' + ic('trophy') + 'Man of the Match</h2>' +
       '<p>' + playerAvatarFor(t, mom.playerId, null, 'lg') + '<strong>' + esc(playerName(t, mom.playerId)) + '</strong>' +
       (teamId ? ' (' + esc(teamName(t, teamId)) + ')' : '') + ' — ' + pts + ' pts ' +
       '<span class="badge">' + (mom.auto === false ? 'organizer pick' : 'auto pick') + '</span></p>' +
@@ -527,6 +563,7 @@
       : seg[0] === 'headtohead' ? 'headtohead'
       : seg[0] === 'records' ? 'records'
       : seg[0] === 'dashboard' ? 'dashboard'
+      : seg[0] === 'settings' ? 'settings'
       : seg[0] === 'admin' ? 'admin-' + (seg[1] || '')
       : '';
     function navLink(href, label, key) {
@@ -539,9 +576,10 @@
     if (u) {
       html += navLink('#/dashboard', T('nav.dashboard'), 'dashboard');
       if (can('tournament.create')) html += navLink('#/tournament/new', T('nav.newTournament'), 'tournaments');
+      html += navLink('#/settings', T('nav.settings'), 'settings');
     }
     if (Permissions.isAdmin(u)) {
-      html += navLink('#/admin/users', T('nav.users'), 'admin-users') + navLink('#/admin/settings', T('nav.settings'), 'admin-settings') +
+      html += navLink('#/admin/users', T('nav.users'), 'admin-users') + navLink('#/admin/settings', T('nav.globalSettings'), 'admin-settings') +
         navLink('#/admin/activity', T('nav.activity'), 'admin-activity') + navLink('#/admin/data', T('nav.data'), 'admin-data');
     }
     if (I18n) html += I18n.toggleHTML(lang);
@@ -625,6 +663,7 @@
       if (seg[0] === 'match' && seg[1]) return viewMatch(app, seg[1]);
       if (seg[0] === 'login') return viewLogin(app);
       if (seg[0] === 'dashboard') return viewDashboard(app);
+      if (seg[0] === 'settings') return viewUserSettings(app);
       if (seg[0] === 'admin' && seg[1] === 'users') return viewAdminUsers(app);
       if (seg[0] === 'admin' && seg[1] === 'settings') return viewAdminSettings(app);
       if (seg[0] === 'admin' && seg[1] === 'activity') return viewAdminActivity(app);
@@ -803,8 +842,8 @@
         }).join('') + '</div>';
       }).join('') + '</div></div>';
   }
-  function sectionHeadHTML(title, href, linkLabel) {
-    return '<div class="section-head"><h2>' + esc(title) + '</h2>' +
+  function sectionHeadHTML(title, href, linkLabel, iconName) {
+    return '<div class="section-head"><h2>' + (iconName ? ic(iconName) : '') + esc(title) + '</h2>' +
       (href ? '<a class="view-all" href="' + href + '">' + esc(linkLabel || T('common.viewAll')) + '</a>' : '') + '</div>';
   }
 
@@ -827,14 +866,14 @@
       : '<div class="team-row"><span class="team-row-name">' + esc(m.label || T('common.tbd') + ' ' + T('common.vs').toLowerCase() + ' ' + T('common.tbd')) + '</span></div>';
     var resultLine = m.result ? '<div class="match-result-line">' + esc(m.result.text) + '</div>' : '';
     if (m.result && m.result.mom) {
-      resultLine += '<div class="small muted">🏆 ' + T('common.mom') + ': ' + playerAvatarFor(t, m.result.mom.playerId, null, 'sm') + esc(playerName(t, m.result.mom.playerId)) + ' (' + num(m.result.mom.points) + ' ' + T('common.pts') + ')</div>';
+      resultLine += '<div class="small muted">' + ic('trophy') + T('common.mom') + ': ' + playerAvatarFor(t, m.result.mom.playerId, null, 'sm') + esc(playerName(t, m.result.mom.playerId)) + ' (' + num(m.result.mom.points) + ' ' + T('common.pts') + ')</div>';
     }
     return '<article class="card match-card"><div class="match-card-top"><div class="match-card-comp">' +
       esc(t.name) + (m.label && m.teamAId ? ' · ' + esc(m.label) : '') +
       (Storage.isStandalone(m) ? ' <span class="badge badge-standalone">' + T('common.standalone') + '</span>' : '') + '</div>' +
-      (m.status === 'live' ? '<span class="badge badge-live">● ' + T('common.live') + '</span>' : statusBadge(m.status)) + '</div>' +
+      (m.status === 'live' ? '<span class="badge badge-live">' + ic('live', { size: 11 }) + T('common.live') + '</span>' : statusBadge(m.status)) + '</div>' +
       '<a href="#/match/' + m.id + '" style="color:inherit"><div class="match-teams">' + teamsHTML + '</div></a>' +
-      '<div class="match-meta">🗓 ' + esc(schedLabel(m)) + '</div>' + resultLine +
+      '<div class="match-meta">' + ic('calendar') + esc(schedLabel(m)) + '</div>' + resultLine +
       '<div class="match-card-foot"><a class="btn btn-sm" href="#/match/' + m.id + '">' + T('common.scorecard') + '</a>' +
       (can('match.score', { match: m, tournament: t }) && m.status !== 'completed'
         ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">' + T('common.score') + '</a>' : '') +
@@ -865,9 +904,26 @@
   function pointsTableHTML(t, limit) {
     var matches = matchesOf(t.id);
     var settings = effSettings(t, null);
-    var rows = Points.computePointsTable(t.teams || [], matches, settings);
+    var groupNames = Groups.groupNamesOf(t.teams || []);
+    if (groupNames.length > 1 && !limit) {
+      return groupNames.map(function (gname) {
+        var gTeams = Groups.teamsInGroup(t.teams || [], gname);
+        var gIds = {}; gTeams.forEach(function (x) { gIds[x.id] = true; });
+        var gMatches = matches.filter(function (m) { return gIds[m.teamAId] && gIds[m.teamBId]; });
+        return '<h3>' + ic('layers') + esc(gname) + '</h3>' +
+          pointsTableRowsHTML(t, gTeams, gMatches, settings, -1);
+      }).join('') + '<p class="small muted">' + esc(T('points.note', {
+        win: settings.pointsWin, tie: settings.pointsTie, nr: settings.pointsNoResult,
+        bonus: settings.bonusPointEnabled ? T('points.bonusNote') : '',
+        tiebreakers: (settings.tiebreakers || []).join(' → ')
+      })) + '</p>';
+    }
+    return pointsTableRowsHTML(t, t.teams || [], matches, settings, limit);
+  }
+  function pointsTableRowsHTML(t, teams, matches, settings, limit) {
+    var rows = Points.computePointsTable(teams, matches, settings);
     if (!rows.length) return '<div class="empty">' + T('points.noTeams') + '</div>';
-    var shown = limit ? rows.slice(0, limit) : rows;
+    var shown = (limit && limit > 0) ? rows.slice(0, limit) : rows;
     var html = '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + T('points.team') + '</th><th class="num">' + T('points.played') + '</th><th class="num">' + T('points.won') + '</th>' +
       '<th class="num">' + T('points.lost') + '</th><th class="num">' + T('points.tied') + '</th><th class="num">' + T('points.nr') + '</th><th class="num">' + T('points.nrr') + '</th><th class="num">' + T('points.points') + '</th><th>' + T('points.form') + '</th></tr></thead><tbody>';
     shown.forEach(function (r) {
@@ -877,11 +933,11 @@
         '<td class="num">' + num((r.NRR >= 0 ? '+' : '') + r.NRR.toFixed(3)) + '</td>' +
         '<td class="num"><strong>' + num(r.Pts) + '</strong></td><td>' + formBadgesHTML(t, r.teamId) + '</td></tr>';
     });
-    html += '</tbody></table></div><p class="small muted">' + esc(T('points.note', {
+    html += '</tbody></table></div>' + (limit === -1 ? '' : '<p class="small muted">' + esc(T('points.note', {
       win: settings.pointsWin, tie: settings.pointsTie, nr: settings.pointsNoResult,
       bonus: settings.bonusPointEnabled ? T('points.bonusNote') : '',
       tiebreakers: (settings.tiebreakers || []).join(' → ')
-    })) + '</p>';
+    })) + '</p>');
     return html;
   }
 
@@ -914,7 +970,7 @@
     });
     html += '<p class="muted">' + T('home.watchNote') +
       (u ? esc(T('home.loggedInAs', { name: u.displayName })) : T('home.loginToCreate')) + '</p>';
-    html += sectionHeadHTML(T('home.liveNow'), '#/tournaments', T('home.allTournaments'));
+    html += sectionHeadHTML(T('home.liveNow'), '#/tournaments', T('home.allTournaments'), 'live');
     html += live.length ? '<div class="grid grid-2">' + live.map(function (m) { return matchCard(cardT(m), m); }).join('') + '</div>'
       : '<div class="empty">' + T('home.noLive') + '</div>';
     var nextUp = Scheduling.nextUpcoming(allMatches);
@@ -923,7 +979,7 @@
       html += '<div class="card next-up-card"><div class="row spread"><h2>' + T('home.nextMatch') + '</h2>' + countdownPillHTML(nextUp) + '</div>' +
         '<p><strong><a href="#/match/' + nextUp.id + '">' + esc(matchTitle(cardT(nextUp), nextUp)) + '</a></strong>' +
         ' <span class="muted">· ' + esc(cardT(nextUp).name) + (nextUp.label ? ' · ' + esc(nextUp.label) : '') + '</span></p>' +
-        '<p class="small muted">🗓 ' + esc(schedLabel(nextUp)) + ' — ' + esc(countdownText(nextUp)) + '</p></div>';
+        '<p class="small muted">' + ic('calendar') + esc(schedLabel(nextUp)) + ' — ' + esc(countdownText(nextUp)) + '</p></div>';
     }
     html += '<div class="dashboard-grid"><div>';
     html += sectionHeadHTML(T('home.upcomingMatches'), '#/tournaments', T('common.viewAll'));
@@ -1048,10 +1104,10 @@
         (p ? '<p>' + careerAvatar(p, 'lg') + '<strong>' + playerLink(p) + '</strong> — ' + esc(line) + '</p>' : '<p class="muted">Not yet.</p>') + '</div>';
     }
     html += '<div class="grid grid-2">' +
-      leaderCard('🟠 Most career runs', L.mostRuns, L.mostRuns ? L.mostRuns.bat.runs + ' runs in ' + L.mostRuns.bat.inns + ' innings' : '') +
-      leaderCard('🟣 Most career wickets', L.mostWickets, L.mostWickets ? L.mostWickets.bowl.wkts + ' wickets, best ' + (L.mostWickets.bowl.bbi || '—') : '') +
-      leaderCard('🏆 Most Man of the Match awards', L.mostMoms, L.mostMoms ? L.mostMoms.moms + ' awards (' + L.mostMoms.momPoints + ' pts)' : '') +
-      leaderCard('🎽 Most matches', L.mostMatches, L.mostMatches ? L.mostMatches.mat + ' matches in ' + L.mostMatches.tournamentNames.length + ' tournament(s)' : '') +
+      leaderCard(ic('cap', { color: '#E65100' }) + 'Most career runs', L.mostRuns, L.mostRuns ? L.mostRuns.bat.runs + ' runs in ' + L.mostRuns.bat.inns + ' innings' : '') +
+      leaderCard(ic('cap', { color: '#7B1FA2' }) + 'Most career wickets', L.mostWickets, L.mostWickets ? L.mostWickets.bowl.wkts + ' wickets, best ' + (L.mostWickets.bowl.bbi || '—') : '') +
+      leaderCard(ic('trophy') + 'Most Man of the Match awards', L.mostMoms, L.mostMoms ? L.mostMoms.moms + ' awards (' + L.mostMoms.momPoints + ' pts)' : '') +
+      leaderCard(ic('jersey') + 'Most matches', L.mostMatches, L.mostMatches ? L.mostMatches.mat + ' matches in ' + L.mostMatches.tournamentNames.length + ' tournament(s)' : '') +
       '</div>';
     html += '<p class="small muted">' + career.playerCount + ' players · ' + career.completedMatches +
       ' completed matches · ' + career.tournamentCount + ' tournament(s) including standalone matches. ' +
@@ -1097,7 +1153,7 @@
         '<th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th><th class="num">Ducks</th></tr></thead><tbody>' +
         batting.map(function (p) {
           var b = p.bat;
-          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostRuns && p.key === L.mostRuns.key ? ' 🟠' : '') + '</td>' +
+          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostRuns && p.key === L.mostRuns.key ? ' ' + ic('cap', { color: '#E65100' }) : '') + '</td>' +
             '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.no + '</td>' +
             '<td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.hs + (b.hsNotOut ? '*' : '') + '</td>' +
             '<td class="num">' + cnum(b.ave) + '</td><td class="num">' + b.bf + '</td><td class="num">' + cnum(b.sr, 1) + '</td>' +
@@ -1113,7 +1169,7 @@
         '<th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th><th class="num">5w</th></tr></thead><tbody>' +
         bowling.map(function (p) {
           var b = p.bowl;
-          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostWickets && p.key === L.mostWickets.key ? ' 🟣' : '') + '</td>' +
+          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostWickets && p.key === L.mostWickets.key ? ' ' + ic('cap', { color: '#7B1FA2' }) : '') + '</td>' +
             '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.overs + '</td>' +
             '<td class="num">' + b.maidens + '</td><td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wkts + '</strong></td>' +
             '<td class="num">' + esc(b.bbi || '—') + '</td><td class="num">' + cnum(b.ave) + '</td><td class="num">' + cnum(b.econ) + '</td>' +
@@ -1158,7 +1214,7 @@
       }).join('') + '</div>' +
       '<p class="player-meta">' + p.mat + ' matches · ' + p.tournamentNames.length + ' tournament(s)' +
       (p.firstDate ? ' · ' + fmtDate(p.firstDate) + ' → ' + fmtDate(p.lastDate) : '') +
-      ' · 🏆 ' + p.moms + ' Man of the Match award(s)' + (p.moms ? ' (' + p.momPoints + ' pts)' : '') + '</p>' +
+      ' · ' + ic('trophy') + p.moms + ' Man of the Match award(s)' + (p.moms ? ' (' + p.momPoints + ' pts)' : '') + '</p>' +
       (p.nameVariants.length > 1
         ? '<p class="small muted">Also recorded as: ' + esc(p.nameVariants.join(', ')) + ' — matched as one career.</p>' : '') +
       '</div>';
@@ -1174,9 +1230,9 @@
     if (typeof Records !== 'undefined') {
       var held = Records.recordsForPlayer(computeRecordsNow(), p.key);
       if (held.length) {
-        html += '<div class="card"><h3>📖 Records held</h3><div class="record-held">' +
+        html += '<div class="card"><h3>' + ic('book') + 'Records held</h3><div class="record-held">' +
           held.map(function (r) {
-            return '<span class="team-pill">' + r.icon + ' ' + esc(r.title) + ': <strong>' + esc(r.figure) + '</strong>' +
+            return '<span class="team-pill">' + ic(r.icon) + ' ' + esc(r.title) + ': <strong>' + esc(r.figure) + '</strong>' +
               (r.matchId ? ' · <a href="#/match/' + r.matchId + '">' + fmtDate(r.date) + '</a>' : '') + '</span>';
           }).join('') + '</div><p class="small muted">All-time records across every tournament you can view — see the <a href="#/records">record book</a>.</p></div>';
       }
@@ -1223,7 +1279,7 @@
           '<td><a href="#/match/' + line.matchId + '">' + esc(title) + '</a>' +
           (line.resultText ? '<div class="small muted">' + esc(line.resultText) + '</div>' : '') + '</td>' +
           '<td>' + esc(line.tournamentName) + '</td><td>' + batCell(line) + '</td><td>' + bowlCell(line) + '</td>' +
-          '<td>' + fieldCell(line) + '</td><td>' + (line.mom ? '<span class="badge">🏆 ' + line.momPoints + ' pts</span>' : '—') + '</td></tr>';
+          '<td>' + fieldCell(line) + '</td><td>' + (line.mom ? '<span class="badge">' + ic('trophy') + line.momPoints + ' pts</span>' : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>'
       : '<div class="empty">No completed matches yet.</div>';
     html += '</div><p class="small muted">' + esc(CAREER_IDENTITY_NOTE) + ' Super-over balls never count in careers, matching tournament stats.</p>';
@@ -1309,7 +1365,7 @@
       '<button class="btn btn-primary" id="h2h-go" type="button">View head-to-head</button></div>' +
       '<p class="small muted">Any two teams work — even if they have never met, you will see both records side by side.</p></div>';
 
-    html += '<div class="card"><h3>⚔ Rivalries</h3>';
+    html += '<div class="card"><h3>' + ic('swords') + 'Rivalries</h3>';
     if (!h2h.pairs.length) {
       html += '<div class="empty">No fixtures between any two teams yet. Add a match and the rivalry starts here.</div>';
     } else {
@@ -1319,7 +1375,7 @@
             ? fmtDate(p.lastMeeting.date) + '<div class="small muted">' + esc(p.lastMeeting.resultText || '') + '</div>'
             : '—';
           var next = p.liveMeeting
-            ? '<span class="badge badge-live">● LIVE</span> <a href="#/match/' + p.liveMeeting.matchId + '">Watch</a>'
+            ? '<span class="badge badge-live">' + ic('live', { size: 11 }) + 'LIVE</span> <a href="#/match/' + p.liveMeeting.matchId + '">Watch</a>'
             : (p.nextMeeting ? fmtDate(p.nextMeeting.date) : '—');
           return '<tr><td>' + h2hAvatar(p.aName) + ' <a href="' + h2hHref(p.aKey, p.bKey) + '"><strong>' +
             esc(p.aName) + ' vs ' + esc(p.bName) + '</strong></a></td>' +
@@ -1372,7 +1428,7 @@
     var streakLine = '';
     if (pair && pair.streak) {
       var streakName = pair.streak.teamKey === keyA ? nameA : nameB;
-      streakLine = ' · 🔥 ' + esc(streakName) + ' won the last ' + pair.streak.count +
+      streakLine = ' · ' + ic('fire') + esc(streakName) + ' won the last ' + pair.streak.count +
         (pair.streak.count === 1 ? ' meeting' : ' meetings in a row');
     } else if (pair && pair.lastMeeting && pair.lastMeeting.resultType !== 'win') {
       streakLine = ' · Last meeting: ' + (pair.lastMeeting.resultType === 'tie' ? 'tied' : 'no result');
@@ -1442,7 +1498,7 @@
     if (pair.liveMeeting || pair.nextMeeting) {
       html += '<div class="card"><h3>Coming up</h3>';
       if (pair.liveMeeting) {
-        html += '<p><span class="badge badge-live">● LIVE</span> <a href="#/match/' + pair.liveMeeting.matchId + '"><strong>' +
+        html += '<p><span class="badge badge-live">' + ic('live', { size: 11 }) + 'LIVE</span> <a href="#/match/' + pair.liveMeeting.matchId + '"><strong>' +
           esc(nameA) + ' vs ' + esc(nameB) + '</strong></a> — ' +
           h2hMeetingScores(pair.liveMeeting, keyA, nameA, keyB, nameB) +
           ' <span class="small muted">(' + esc(pair.liveMeeting.tournamentName) + ')</span></p>';
@@ -1475,14 +1531,14 @@
     var bowl = HeadToHead.bowlingLeaders(pair, 8);
     var moms = HeadToHead.momLeaders(pair, 5);
     html += '<div class="grid grid-2">' +
-      '<div class="card"><h3>🏏 Best batting in this fixture</h3>' +
+      '<div class="card"><h3>' + ic('bat') + 'Best batting in this fixture</h3>' +
       (pair.bestBatting
         ? '<p><strong>' + perfLink(pair.bestBatting) + '</strong> (' + esc(pair.bestBatting.teamName) + ') — <strong>' +
           pair.bestBatting.runs + (pair.bestBatting.out ? '' : '*') + '</strong> off ' + pair.bestBatting.balls +
           ' balls (' + pair.bestBatting.fours + '×4, ' + pair.bestBatting.sixes + '×6)</p>' +
           '<p class="small muted"><a href="#/match/' + pair.bestBatting.matchId + '">' + fmtDate(pair.bestBatting.date) + '</a> · ' + esc(pair.bestBatting.tournamentName) + '</p>'
         : '<p class="muted">No batting yet.</p>') + '</div>' +
-      '<div class="card"><h3>🎯 Best bowling in this fixture</h3>' +
+      '<div class="card"><h3>' + ic('target') + 'Best bowling in this fixture</h3>' +
       (pair.bestBowling
         ? '<p><strong>' + perfLink(pair.bestBowling) + '</strong> (' + esc(pair.bestBowling.teamName) + ') — <strong>' +
           pair.bestBowling.wickets + '/' + pair.bestBowling.runs + '</strong> (' + pair.bestBowling.overs + ' ov)</p>' +
@@ -1515,7 +1571,7 @@
     html += '</div>';
 
     if (moms.length) {
-      html += '<div class="card"><h3>🏆 Man of the Match in this fixture</h3>' +
+      html += '<div class="card"><h3>' + ic('trophy') + 'Man of the Match in this fixture</h3>' +
         '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Awards</th><th class="num">Points</th></tr></thead><tbody>' +
         moms.map(function (p) {
           return '<tr><td>' + perfLink(p) + '</td><td>' + esc(p.teamName) + '</td>' +
@@ -1606,7 +1662,7 @@
           ? '<p class="record-who">' + h2hAvatar(h.teamName) + ' <strong>' + esc(h.teamName) + '</strong></p>'
           : '<p class="record-who">' + playerAvatarHTML(h.name, TeamColors.fallbackColor(h.teamName || h.name), 'sm') +
             '<strong>' + recordPlayerLink(h) + '</strong></p>';
-      return '<div class="card record-card"><h3>' + cat.icon + ' ' + esc(cat.title) + '</h3>' +
+      return '<div class="card record-card"><h3>' + ic(cat.icon) + ' ' + esc(cat.title) + '</h3>' +
         (h ? '<p class="record-figure">' + esc(Records.figureOf(cat.id, h)) + '</p>' + who +
           '<p class="small muted">' + recordContext(cat, h) + '<br>' + recordMatchLink(h) + '</p>'
           : who) + '</div>';
@@ -1615,7 +1671,7 @@
     // Top-10 lists
     Records.CATEGORIES.forEach(function (cat) {
       var list = rec.lists[cat.list] || [];
-      html += '<div class="card"><h3>' + cat.icon + ' ' + esc(cat.title) + ' — top ' + Records.LIST_LIMIT + '</h3>';
+      html += '<div class="card"><h3>' + ic(cat.icon) + ' ' + esc(cat.title) + ' — top ' + Records.LIST_LIMIT + '</h3>';
       if (!list.length) {
         html += '<div class="empty">No entry yet — this record is waiting for its first holder.</div></div>';
         return;
@@ -1798,15 +1854,15 @@
     function num(v, digits) { return v == null ? '—' : Number(v).toFixed(digits == null ? 2 : digits); }
     var mr = stats.leaders.mostRuns, mw = stats.leaders.mostWickets;
     html += '<div class="grid grid-2">' +
-      '<div class="card"><h3>🟠 Orange Cap — most runs</h3>' +
+      '<div class="card"><h3>' + ic('cap', { color: '#E65100' }) + 'Orange Cap — most runs</h3>' +
       (mr ? '<p>' + playerAvatarFor(t, mr.playerId, mr.name, 'lg') + '<strong>' + careerLink(t, mr.playerId, mr.name) + '</strong> (' + esc(mr.teamName || '—') + ') — ' + mr.runs + ' runs in ' + mr.inns + ' innings</p>'
           : '<p class="muted">No runs scored yet.</p>') + '</div>' +
-      '<div class="card"><h3>🟣 Purple Cap — most wickets</h3>' +
+      '<div class="card"><h3>' + ic('cap', { color: '#7B1FA2' }) + 'Purple Cap — most wickets</h3>' +
       (mw ? '<p>' + playerAvatarFor(t, mw.playerId, mw.name, 'lg') + '<strong>' + careerLink(t, mw.playerId, mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
           : '<p class="muted">No wickets taken yet.</p>') + '</div></div>';
 
     var mvp = Mvp.computeTournamentMvp(t, matches, scores, { globalSettings: Storage.loadSettings() });
-    html += '<div class="card"><h3>⭐ MVP leaderboard — Player of the Tournament</h3>';
+    html += '<div class="card"><h3>' + ic('star') + 'MVP leaderboard — Player of the Tournament</h3>';
     if (!mvp.rows.length) html += '<div class="empty">MVP points appear after the first completed match.</div>';
     else {
       if (mvp.leader) {
@@ -1818,7 +1874,7 @@
       }
       html += '<div class="table-wrap"><table><thead><tr><th class="num">#</th><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Batting pts</th><th class="num">Bowling pts</th><th class="num">Fielding pts</th><th class="num">Win bonus</th><th class="num">MoM</th><th class="num">MVP pts</th></tr></thead><tbody>' +
         mvp.rows.map(function (r) {
-          return '<tr><td class="num">' + r.rank + '</td><td>' + playerCellHTML(t, r.playerId, r.name) + (mvp.leader && r.playerId === mvp.leader.playerId ? ' ⭐' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td class="num">' + r.rank + '</td><td>' + playerCellHTML(t, r.playerId, r.name) + (mvp.leader && r.playerId === mvp.leader.playerId ? ' ' + ic('star') : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.batting + '</td><td class="num">' + r.bowling + '</td>' +
             '<td class="num">' + r.fielding + '</td><td class="num">' + r.bonus + '</td>' +
             '<td class="num">' + (r.momCount ? r.momCount + ' (+' + r.momBonus + ')' : '—') + '</td>' +
@@ -1831,7 +1887,7 @@
             '<div class="table-wrap"><table><thead><tr><th>Match</th><th>Date</th><th class="num">Batting</th><th class="num">Bowling</th><th class="num">Fielding</th><th class="num">Win</th><th class="num">MoM bonus</th><th class="num">Total</th></tr></thead><tbody>' +
             r.perMatch.map(function (x) {
               var m = matches.filter(function (y) { return y.id === x.matchId; })[0];
-              return '<tr><td><a href="#/match/' + x.matchId + '">' + esc(m ? matchTitle(t, m) : x.matchId) + '</a>' + (x.isMom ? ' 🏆' : '') + '</td>' +
+              return '<tr><td><a href="#/match/' + x.matchId + '">' + esc(m ? matchTitle(t, m) : x.matchId) + '</a>' + (x.isMom ? ' ' + ic('trophy') : '') + '</td>' +
                 '<td>' + fmtDate(x.date) + '</td><td class="num">' + x.batting + '</td><td class="num">' + x.bowling + '</td>' +
                 '<td class="num">' + x.fielding + '</td><td class="num">' + x.bonus + '</td>' +
                 '<td class="num">' + (x.momBonus || '—') + '</td><td class="num"><strong>' + x.total + '</strong></td></tr>';
@@ -1844,7 +1900,7 @@
 
     if (typeof Partnerships !== 'undefined') {
       var hp = Partnerships.highestPartnerships(t, matches, scores, { globalSettings: Storage.loadSettings() });
-      html += '<div class="card"><h3>🤝 Highest partnerships</h3>';
+      html += '<div class="card"><h3>' + ic('users') + 'Highest partnerships</h3>';
       var hpHTML = Partnerships.highestPartnershipsHTML(hp, { titleFor: function (mid) {
         var mm = matches.filter(function (y) { return y.id === mid; })[0];
         return mm ? matchTitle(t, mm) : mid;
@@ -1855,7 +1911,7 @@
 
     if (typeof Milestones !== 'undefined') {
       var tms = Milestones.tournamentMilestones(t, matches, scores, { globalSettings: Storage.loadSettings() });
-      html += '<div class="card"><h3>🎉 Milestones</h3>';
+      html += '<div class="card"><h3>' + ic('sparkles') + 'Milestones</h3>';
       var tmsHTML = Milestones.tournamentMilestonesHTML(tms, { titleFor: function (mid) {
         var mm = matches.filter(function (y) { return y.id === mid; })[0];
         return mm ? matchTitle(t, mm) : mid;
@@ -1866,7 +1922,7 @@
 
     if (typeof Records !== 'undefined') {
       var trec = Records.tournamentRecords(t, matches, scores, { globalSettings: Storage.loadSettings() });
-      html += '<div class="card"><h3>📖 Tournament records</h3>';
+      html += '<div class="card"><h3>' + ic('book') + 'Tournament records</h3>';
       var holderRows = Records.CATEGORIES.map(function (cat) {
         var h = trec.holders[cat.id];
         if (!h) return '';
@@ -1874,7 +1930,7 @@
         // careerLink needs a playerId; fall back to a direct profile link by key.
         if (cat.kind !== 'team' && h.key && h.key.indexOf('id:') !== 0) who = '<a href="#/player/' + encodeURIComponent(h.key) + '">' + esc(h.name) + '</a>';
         var mm = h.matchId ? matches.filter(function (y) { return y.id === h.matchId; })[0] : null;
-        return '<tr><td>' + cat.icon + ' ' + esc(cat.title) + '</td><td><strong>' + esc(Records.figureOf(cat.id, h)) + '</strong></td>' +
+        return '<tr><td>' + ic(cat.icon) + ' ' + esc(cat.title) + '</td><td><strong>' + esc(Records.figureOf(cat.id, h)) + '</strong></td>' +
           '<td>' + who + (cat.kind !== 'team' && h.teamName ? ' <span class="small muted">(' + esc(h.teamName) + ')</span>' : '') + '</td>' +
           '<td>' + (h.matchId ? '<a href="#/match/' + h.matchId + '">' + esc(mm ? matchTitle(t, mm) : h.matchId) + '</a>' : '—') + '</td>' +
           '<td>' + fmtDate(h.date) + '</td></tr>';
@@ -1891,7 +1947,7 @@
         [{ id: t.id, name: t.name, tournament: t, matches: matches }], scores,
         { globalSettings: Storage.loadSettings() });
       var playedPairs = h2hT.pairs.filter(function (p) { return p.played > 0; });
-      html += '<div class="card"><h3>⚔ Rivalries — head-to-head</h3>';
+      html += '<div class="card"><h3>' + ic('swords') + 'Rivalries — head-to-head</h3>';
       if (!playedPairs.length) {
         html += '<div class="empty">Rivalries appear after the first completed match.</div>';
       } else {
@@ -1912,7 +1968,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">NO</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">BF</th><th class="num">SR</th><th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th></tr></thead><tbody>' +
         stats.batting.map(function (r) {
-          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mr && r.playerId === mr.playerId ? ' 🟠' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mr && r.playerId === mr.playerId ? ' ' + ic('cap', { color: '#E65100' }) : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.no + '</td>' +
             '<td class="num"><strong>' + r.runs + '</strong></td><td class="num">' + r.hs + (r.hsNotOut ? '*' : '') + '</td>' +
             '<td class="num">' + num(r.ave) + '</td><td class="num">' + r.bf + '</td><td class="num">' + num(r.sr, 1) + '</td>' +
@@ -1924,7 +1980,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">Overs</th><th class="num">Mdns</th><th class="num">Runs</th><th class="num">Wkts</th><th class="num">BBI</th><th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th></tr></thead><tbody>' +
         stats.bowling.map(function (r) {
-          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mw && r.playerId === mw.playerId ? ' 🟣' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mw && r.playerId === mw.playerId ? ' ' + ic('cap', { color: '#7B1FA2' }) : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.overs + '</td>' +
             '<td class="num">' + r.maidens + '</td><td class="num">' + r.runs + '</td><td class="num"><strong>' + r.wkts + '</strong></td>' +
             '<td class="num">' + esc(r.bbi || '—') + '</td><td class="num">' + num(r.ave) + '</td><td class="num">' + num(r.econ) + '</td><td class="num">' + num(r.sr, 1) + '</td></tr>';
@@ -1938,7 +1994,7 @@
             '<td class="num">' + r.stumpings + '</td><td class="num">' + r.runouts + '</td><td class="num"><strong>' + r.total + '</strong></td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
-    html += '<div class="card"><h3>🏆 Man of the Match awards</h3>';
+    html += '<div class="card"><h3>' + ic('trophy') + 'Man of the Match awards</h3>';
     if (!stats.momAwards.length) html += '<div class="empty">No Man of the Match awards yet.</div>';
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Match</th><th>Date</th><th>Player</th><th class="num">Points</th><th></th></tr></thead><tbody>' +
@@ -1979,9 +2035,9 @@
             (schedTime(m) ? esc(schedTime(m)) : '<span class="muted">Time TBC</span>') + '</div>' +
             '<div class="cal-main"><a href="#/match/' + m.id + '"><strong>' + esc(matchTitle(t, m)) + '</strong></a>' +
             (m.label && m.teamAId ? ' <span class="small muted">· ' + esc(m.label) + '</span>' : '') +
-            '<div class="small muted">' + (m.venue ? '📍 ' + esc(m.venue) + ' · ' : '') +
+            '<div class="small muted">' + (m.venue ? ic('pin') + esc(m.venue) + ' · ' : '') +
             (m.result ? esc(m.result.text) : esc(Scheduling.scheduleStatus(m).label)) + '</div></div>' +
-            '<div class="cal-side">' + (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) +
+            '<div class="cal-side">' + (m.status === 'live' ? '<span class="badge badge-live">' + ic('live', { size: 11 }) + 'LIVE</span>' : statusBadge(m.status)) +
             countdownPillHTML(m) + '</div>' +
             '<div class="cal-actions no-print">' + actionsHTML(m) + '</div></div>';
         });
@@ -1998,7 +2054,7 @@
         html += '<tr><td><a href="#/match/' + m.id + '">' + esc(matchTitle(t, m)) + '</a>' +
           (m.label && m.teamAId ? '<div class="small muted">' + esc(m.label) + '</div>' : '') + '</td>' +
           '<td>' + schedWhen(m) + '</td><td>' + esc(m.venue || '—') + '</td>' +
-          '<td>' + (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</td>' +
+          '<td>' + (m.status === 'live' ? '<span class="badge badge-live">' + ic('live', { size: 11 }) + 'LIVE</span>' : statusBadge(m.status)) + '</td>' +
           '<td>' + esc(m.result ? m.result.text : '—') + '</td>' +
           '<td class="no-print">' + actionsHTML(m) + '</td></tr>';
       });
@@ -2011,12 +2067,12 @@
       if (matches.length) {
         var next = Scheduling.nextUpcoming(matches);
         var scheduled = matches.filter(function (m) { return Scheduling.dateOf(m); }).length;
-        html += '<div class="card sched-summary"><p class="small" style="margin:0">🗓 <strong>' + scheduled + ' of ' + matches.length +
+        html += '<div class="card sched-summary"><p class="small" style="margin:0">' + ic('calendar') + '<strong>' + scheduled + ' of ' + matches.length +
           '</strong> matches scheduled' + (next ? ' · Next: <a href="#/match/' + next.id + '">' + esc(matchTitle(t, next)) + '</a> — ' +
           esc(schedLabel(next)) + ' (' + esc(Scheduling.scheduleStatus(next).label) + ')' : '') + '</p></div>';
         var conflicts = Scheduling.findConflicts(matches);
         if (conflicts.length) {
-          html += '<div class="card conflict-card" role="alert"><h3>⚠ Schedule clashes</h3><ul>' +
+          html += '<div class="card conflict-card" role="alert"><h3>' + ic('warning') + 'Schedule clashes</h3><ul>' +
             conflicts.map(function (c) {
               var names = c.matchIds.map(function (id) {
                 var mm = matches.filter(function (x) { return x.id === id; })[0];
@@ -2026,18 +2082,33 @@
             }).join('') + '</ul><p class="small muted">Edit a match to move its date, start time or venue.</p></div>';
         }
         html += '<div class="row no-print sched-toggle" role="group" aria-label="Fixtures view">' +
-          '<button class="btn btn-sm' + (viewMode === 'calendar' ? ' btn-primary' : '') + '" data-fixtures-view="calendar">📅 Calendar</button>' +
+          '<button class="btn btn-sm' + (viewMode === 'calendar' ? ' btn-primary' : '') + '" data-fixtures-view="calendar">' + ic('calendar') + 'Calendar</button>' +
           '<button class="btn btn-sm' + (viewMode === 'table' ? ' btn-primary' : '') + '" data-fixtures-view="table">Table</button></div>';
       }
       if (canGen) {
+        var teamCount = (t.teams || []).length;
+        var maxGroups = Math.max(2, Math.floor(teamCount / 2));
+        var groupOpts = '<option value="0">No groups — single league</option>';
+        for (var gi = 2; gi <= maxGroups; gi++) groupOpts += '<option value="' + gi + '">' + gi + ' groups</option>';
         html += '<div class="card no-print"><h3>Generate fixtures</h3>' +
           '<div class="form-grid"><div><label for="gen-venue">Default venue</label><input type="text" id="gen-venue" placeholder="e.g. Main Ground"></div>' +
           '<div><label for="gen-time">Start time</label><input type="time" id="gen-time"></div>' +
           '<div><label for="gen-gap">Days between rounds</label><input type="number" id="gen-gap" min="0" value="1"></div></div>' +
+          '<h4 style="margin:.8rem 0 .3rem">' + ic('layers') + 'Group settings</h4>' +
+          '<div class="form-grid"><div><label for="gen-groups">Groups</label><select id="gen-groups">' + groupOpts + '</select></div>' +
+          '<div><label for="gen-group-mode">Team assignment</label><select id="gen-group-mode">' +
+          '<option value="sequential">Sequential — in listed order</option>' +
+          '<option value="snake">Snake — seeded, spreads strength</option>' +
+          '<option value="random">Random draw</option></select></div>' +
+          '<div><label for="gen-group-prefix">Group naming</label><select id="gen-group-prefix">' +
+          '<option value="Group">Group A, B, C…</option><option value="Pool">Pool A, B, C…</option></select></div></div>' +
+          '<p class="small" id="gen-group-preview" role="status"></p>' +
           '<div class="row" style="margin-top:.6rem">' +
           '<button class="btn btn-sm" id="gen-rr">Round-robin (all pairs)</button>' +
+          '<button class="btn btn-sm" id="gen-groups-btn" disabled>Generate group fixtures</button>' +
           '<button class="btn btn-sm" id="gen-ko">Knockout bracket (SF + Final, TBD)</button></div>' +
           '<p class="small muted">Round-robin adds only missing pairings, one round per day-step from the tournament start date. ' +
+          'Group fixtures split the teams as previewed above, save each team\'s group, and add a round-robin inside every group (the points table then shows one table per group). ' +
           'Knockout adds TBD semi-finals and a final you fill in by editing each match. Venue, time and gap apply to the fixtures you generate; edit any match later to change its own.</p></div>';
       }
       if (!matches.length) html += '<div class="empty">No fixtures yet. ' + (canGen ? 'Generate a round-robin or add matches manually.' : '') + '</div>';
@@ -2064,6 +2135,67 @@
           time: Scheduling.normalizeTime($('#gen-time') ? $('#gen-time').value : ''),
           gap: isNaN(gapRaw) || gapRaw < 0 ? 1 : Math.floor(gapRaw) };
       }
+      // Group settings: preview the assignment live; Generate
+      // uses the previewed assignment so what you see is drawn.
+      var groupAssignment = null;
+      function refreshGroupPreview() {
+        var sel = $('#gen-groups');
+        var btn = $('#gen-groups-btn');
+        var prev = $('#gen-group-preview');
+        if (!sel || !btn || !prev) return;
+        var count = Number(sel.value) || 0;
+        if (count < 2) {
+          groupAssignment = null;
+          btn.disabled = true;
+          prev.textContent = 'Single league: every team plays every other team.';
+          return;
+        }
+        groupAssignment = Groups.assignGroups((t.teams || []).map(function (x) { return x.id; }),
+          count, $('#gen-group-mode').value, { prefix: $('#gen-group-prefix').value });
+        btn.disabled = false;
+        prev.innerHTML = groupAssignment.map(function (g) {
+          return '<strong>' + esc(g.name) + ':</strong> ' +
+            g.teamIds.map(function (id) { return esc(teamName(t, id)); }).join(', ');
+        }).join(' · ');
+      }
+      ['gen-groups', 'gen-group-mode', 'gen-group-prefix'].forEach(function (id) {
+        var el = $('#' + id);
+        if (el) el.onchange = refreshGroupPreview;
+      });
+      refreshGroupPreview();
+      var gbtn = $('#gen-groups-btn');
+      if (gbtn) gbtn.onclick = async function () {
+        if ((t.teams || []).length < 4) return toast('Add at least 4 teams for group fixtures.', 'error');
+        if (!groupAssignment) return toast('Choose 2 or more groups first.', 'error');
+        var dflt = genDefaults();
+        // Save group membership on the teams first.
+        var groupOf = {};
+        groupAssignment.forEach(function (g) { g.teamIds.forEach(function (id) { groupOf[id] = g.name; }); });
+        (t.teams || []).forEach(function (team) { team.group = groupOf[team.id] || team.group; });
+        var resT = await Storage.saveTournament(t);
+        if (saveFailed(resT)) return;
+        var existing = {};
+        matchesOf(t.id).forEach(function (m) { if (m.teamAId && m.teamBId) existing[[m.teamAId, m.teamBId].sort().join('|')] = 1; });
+        var toAdd = [];
+        Groups.fixturesForGroups(groupAssignment).forEach(function (f) {
+          var key = [f.teamAId, f.teamBId].sort().join('|');
+          if (existing[key]) return;
+          existing[key] = 1;
+          var roundDate = Scheduling.validDate(t.startDate || '') ? Scheduling.addDays(t.startDate, (f.round - 1) * dflt.gap) : '';
+          toAdd.push({ id: Storage.uid('m'), tournamentId: t.id, teamAId: f.teamAId, teamBId: f.teamBId,
+            label: f.label, group: f.group, venue: dflt.venue, date: roundDate, time: dflt.time, overs: null, status: 'upcoming',
+            toss: { winnerTeamId: null, decision: null }, playingXI: {}, battingFirstTeamId: null,
+            scorers: [], settings: {}, result: null, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() });
+        });
+        for (var i = 0; i < toAdd.length; i++) {
+          var res = await Storage.saveMatch(toAdd[i]);
+          if (saveFailed(res)) return;
+        }
+        Storage.logActivity(user().id, 'fixtures.groups', t.name + ': ' + groupAssignment.length +
+          ' groups (' + groupAssignment.map(function (g) { return g.name; }).join(', ') + '), added ' + toAdd.length + ' matches');
+        toast('Groups saved. Added ' + toAdd.length + ' group matches.');
+        render();
+      };
       var rr = $('#gen-rr');
       if (rr) rr.onclick = async function () {
         if ((t.teams || []).length < 2) return toast('Add at least 2 teams first.', 'error');
@@ -2135,10 +2267,20 @@
     if (!(t.teams || []).length) html += '<div class="empty">No teams yet.</div>';
     (t.teams || []).forEach(function (team) {
       var players = (t.players || []).filter(function (p) { return p.teamId === team.id; });
-      html += '<div class="card" style="border-top:4px solid ' + teamColor(t, team.id) + '"><div class="row spread"><h3>' + teamAvatar(t, team.id) + esc(team.name) + ' <span class="badge">' + players.length + '/' + settings.squadSize + '</span></h3>' +
+      html += '<div class="card" style="border-top:4px solid ' + teamColor(t, team.id) + '"><div class="row spread"><h3>' + teamAvatar(t, team.id) + esc(team.name) + ' <span class="badge">' + players.length + '/' + settings.squadSize + '</span>' +
+        (team.group ? ' <span class="badge group-badge">' + esc(team.group) + '</span>' : '') + '</h3>' +
         (canManage ? '<div class="row no-print"><button class="btn btn-sm" data-rename-team="' + team.id + '">Rename</button>' +
           '<button class="btn btn-sm btn-danger" data-del-team="' + team.id + '">Delete team</button></div>' : '') + '</div>' +
-        (canManage ? colorPickerHTML(team, teamColor(t, team.id), 'team') : '');
+        (canManage ? colorPickerHTML(team, teamColor(t, team.id), 'team') : '') +
+        (canManage ? '<div class="row no-print" style="margin:.3rem 0"><label class="small muted" for="group-' + team.id + '">Group</label>' +
+          '<select id="group-' + team.id + '" data-team-group="' + team.id + '" style="width:auto">' +
+          '<option value="">No group</option>' +
+          ['Group', 'Pool'].map(function (pfx) {
+            return [0, 1, 2, 3, 4, 5].map(function (i) {
+              var gn = Groups.groupName(i, pfx);
+              return '<option value="' + gn + '"' + (team.group === gn ? ' selected' : '') + '>' + gn + '</option>';
+            }).join('');
+          }).join('') + '</select></div>' : '');
       if (!players.length) html += '<div class="empty">No players in this team yet.</div>';
       else {
         html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Role</th><th class="no-print"></th></tr></thead><tbody>';
@@ -2158,6 +2300,18 @@
       html += '</div>';
     });
     body.innerHTML = html;
+    $all('[data-team-group]', body).forEach(function (sel) {
+      sel.onchange = async function () {
+        if (!canManage) return toast('Not allowed.', 'error');
+        var team = t.teams.filter(function (x) { return x.id === sel.getAttribute('data-team-group'); })[0];
+        if (!team) return;
+        if (sel.value) team.group = sel.value; else delete team.group;
+        var res = await Storage.saveTournament(t);
+        if (saveFailed(res)) return;
+        Storage.logActivity(user().id, 'team.group', t.name + ': ' + team.name + ' group ' + (team.group || 'none'));
+        toast('Team group updated.'); render();
+      };
+    });
     if (canManage) wireColorPicker(body, 'team', async function (teamId, value) {
       var team = t.teams.filter(function (x) { return x.id === teamId; })[0];
       if (!team) return;
@@ -2743,7 +2897,7 @@
     var settings = effSettings(t, m);
     var ppt = settings.playersPerTeam;
     var locked = m.status !== 'upcoming' && !Permissions.isAdmin(user());
-    var html = '<p class="small"><a href="#/match/' + m.id + '">← Scorecard</a> · ' +
+    var html = '<p class="small"><a href="#/match/' + m.id + '">' + ic('arrowLeft') + ' Scorecard</a> · ' +
       (ctx.isStandalone ? '<span class="badge badge-standalone">Standalone match</span>'
         : '<a href="#/tournament/' + t.id + '?tab=fixtures">' + esc(t.name) + ' fixtures</a>') + '</p>' +
       '<h1>Match setup</h1><p class="muted">' + esc(matchTitle(t, m)) + ' · ' + esc(schedLabel(m)) +
@@ -2777,14 +2931,25 @@
     }
     if (m.battingFirstTeamId) html += '<p><strong>' + esc(teamName(t, m.battingFirstTeamId)) + '</strong> will bat first.</p>';
     html += '</div>';
-    // Playing XIs + batting order
-    html += '<div class="card"><h2>2 · Playing XIs &amp; batting order</h2><p class="small muted">Select exactly ' + ppt + ' players per team. Use ↑ ↓ to set batting order.</p>';
+    // Playing XIs + batting order. "Select all" ticks the whole
+    // squad (FR-SCO-36); the selection may exceed the XI size
+    // while editing, but Start stays blocked with the counts
+    // shown until it is trimmed to exactly playersPerTeam. A
+    // missing player can be added inline (squad edit permission).
+    var canAddToSquad = ctx.isStandalone ? editable : (editable && can('team.manage', { tournament: t }));
+    html += '<div class="card"><h2>2 · Playing XIs &amp; batting order</h2><p class="small muted">Select exactly ' + ppt + ' players per team — or tap Select all, then trim. Use the up/down arrows to set batting order.</p>';
     [m.teamAId, m.teamBId].forEach(function (tid) {
       var squad = (t.players || []).filter(function (p) { return p.teamId === tid; });
       var xi = (m.playingXI && m.playingXI[tid]) || [];
-      html += '<h3>' + esc(teamName(t, tid)) + ' <span class="badge">' + xi.length + '/' + ppt + ' selected</span></h3>';
+      html += '<h3>' + esc(teamName(t, tid)) + ' <span class="badge" id="xi-count-' + tid + '">' + xi.length + '/' + ppt + ' selected</span></h3>';
+      if (editable) {
+        html += '<div class="row" style="margin:.3rem 0">' +
+          '<button class="btn btn-sm" type="button" data-xi-all="' + tid + '">' + ic('check') + 'Select all</button>' +
+          '<button class="btn btn-sm" type="button" data-xi-clear="' + tid + '">Clear</button></div>';
+      }
+      html += '<p class="xi-status small" id="xi-status-' + tid + '" role="status">' + esc(XiSelect.statusText(xi, ppt)) + '</p>';
       if (!squad.length) html += '<div class="empty">No players in this squad. ' +
-        (ctx.isStandalone ? 'Add players in the Teams &amp; Players card above.' : 'Add players in Teams &amp; Players.') + '</div>';
+        (ctx.isStandalone ? 'Add players in the Teams &amp; Players card above or below.' : 'Add players below or in Teams &amp; Players.') + '</div>';
       else {
         html += '<div class="table-wrap"><table><thead><tr><th>XI</th><th>Player</th><th>Role</th><th>Order</th></tr></thead><tbody>';
         // Selected first (in XI order), then unselected
@@ -2792,16 +2957,22 @@
           .concat(squad.filter(function (p) { return xi.indexOf(p.id) === -1; }));
         ordered.forEach(function (p) {
           var idx = xi.indexOf(p.id);
-          html += '<tr><td><input type="checkbox" data-xi-team="' + tid + '" data-xi-player="' + p.id + '"' + (idx !== -1 ? ' checked' : '') + (editable ? '' : ' disabled') + '></td>' +
+          html += '<tr><td><input type="checkbox" data-xi-team="' + tid + '" data-xi-player="' + p.id + '"' + (idx !== -1 ? ' checked' : '') + (editable ? '' : ' disabled') + ' aria-label="Select ' + esc(p.name) + '"></td>' +
             '<td>' + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
             '<td>' + (idx !== -1 && editable
-              ? '<button class="btn btn-sm" data-move="-1" data-team="' + tid + '" data-player="' + p.id + '">↑</button> <span class="badge">' + (idx + 1) + '</span> <button class="btn btn-sm" data-move="1" data-team="' + tid + '" data-player="' + p.id + '">↓</button>'
+              ? '<button class="btn btn-sm" data-move="-1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move up">' + ic('chevUp') + '</button> <span class="badge">' + (idx + 1) + '</span> <button class="btn btn-sm" data-move="1" data-team="' + tid + '" data-player="' + p.id + '" aria-label="Move down">' + ic('chevDown') + '</button>'
               : (idx !== -1 ? '<span class="badge">' + (idx + 1) + '</span>' : '')) + '</td></tr>';
         });
         html += '</tbody></table></div>';
       }
+      if (canAddToSquad) {
+        html += '<form class="xi-add-form" data-team="' + tid + '" style="margin-top:.5rem"><div class="row">' +
+          '<input type="text" name="pname" placeholder="Add a player to ' + esc(teamName(t, tid)) + '" aria-label="New player name for ' + esc(teamName(t, tid)) + '" style="flex:1" required>' +
+          '<button class="btn btn-sm" type="submit">' + ic('plus') + 'Add player</button></div></form>';
+      }
     });
-    if (editable) html += '<button class="btn btn-primary" id="xi-save" style="margin-top:.7rem">Save playing XIs</button>';
+    if (editable) html += '<button class="btn btn-primary" id="xi-save" style="margin-top:.7rem">Save playing XIs</button>' +
+      '<div id="xi-blockers" role="status" style="margin-top:.5rem"></div>';
     html += '</div>';
     // Start innings
     var xiA = (m.playingXI && m.playingXI[m.teamAId]) || [], xiB = (m.playingXI && m.playingXI[m.teamBId]) || [];
@@ -2824,12 +2995,12 @@
         '<div><label for="open-striker">Opening striker (' + esc(teamName(t, batTeam)) + ')</label><select id="open-striker">' + playerOpts(batXI, batXI[0]) + '</select></div>' +
         '<div><label for="open-nonstriker">Opening non-striker</label><select id="open-nonstriker">' + playerOpts(batXI, batXI[1]) + '</select></div>' +
         '<div><label for="open-bowler">Opening bowler (' + esc(teamName(t, bowlTeam)) + ')</label><select id="open-bowler">' + playerOpts(bowlXI, bowlXI[bowlXI.length - 1]) + '</select></div></div>' +
-        '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Start innings 1 →</button></form>' +
+        '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Start innings 1 ' + ic('arrowRight') + '</button></form>' +
         (Storage.redoCount(m.id) && can('match.score', { match: m, tournament: t })
           ? '<div class="row" style="margin-top:.6rem"><button class="btn" type="button" id="btn-redo-setup">↪ Redo (' + Storage.redoCount(m.id) + ') — restore undone balls</button></div>'
           : '');
     } else {
-      html += '<p class="muted">Complete the toss and select ' + ppt + ' players per team to start.</p>';
+      html += '<p class="muted" id="start-blockers">Complete the toss and select ' + ppt + ' players per team to start.</p>';
     }
     html += '</div>';
     // Scorers panel
@@ -2859,25 +3030,105 @@
         render();
       };
     });
+    // Live XI state: counts, per-team status, Save gating and the
+    // Start card blockers all follow the checkboxes, so Select-all
+    // over-selection blocks Start with the counts in plain sight.
+    function checkedIds(tid) {
+      return $all('[data-xi-team="' + tid + '"]:checked', app).map(function (c) { return c.getAttribute('data-xi-player'); });
+    }
+    function refreshXIState() {
+      var teams = [m.teamAId, m.teamBId].map(function (tid) {
+        return { name: teamName(t, tid), selectedIds: checkedIds(tid) };
+      });
+      teams.forEach(function (tm, i) {
+        var tid = [m.teamAId, m.teamBId][i];
+        var a = XiSelect.assess(tm.selectedIds, ppt);
+        var badge = $('#xi-count-' + tid);
+        if (badge) badge.textContent = a.count + '/' + ppt + ' selected';
+        var st = $('#xi-status-' + tid);
+        if (st) { st.textContent = XiSelect.statusText(tm.selectedIds, ppt); st.className = 'xi-status small' + (a.over > 0 ? ' xi-over' : ''); }
+      });
+      var anyOver = teams.some(function (tm) { return XiSelect.assess(tm.selectedIds, ppt).over > 0; });
+      var blockers = XiSelect.startBlockers(teams, ppt, !!m.battingFirstTeamId);
+      var saveBtn = $('#xi-save');
+      if (saveBtn) {
+        saveBtn.disabled = anyOver;
+        saveBtn.title = anyOver ? 'Trim the selection to ' + ppt + ' per team first' : '';
+      }
+      var bl = $('#xi-blockers');
+      if (bl) bl.innerHTML = blockers.length
+        ? '<p class="small xi-over">' + ic('warning') + 'Cannot start yet: ' + blockers.map(esc).join(' ') + '</p>'
+        : '<p class="small">' + ic('check') + 'Both XIs are ready — save to start.</p>';
+      var sb = $('#start-blockers');
+      if (sb && blockers.length) sb.textContent = 'Cannot start yet: ' + blockers.join(' ');
+    }
+    $all('[data-xi-team]', app).forEach(function (box) { box.onchange = refreshXIState; });
+    $all('[data-xi-all]', app).forEach(function (btn) {
+      btn.onclick = function () {
+        var tid = btn.getAttribute('data-xi-all');
+        $all('[data-xi-team="' + tid + '"]', app).forEach(function (box) { box.checked = true; });
+        refreshXIState();
+      };
+    });
+    $all('[data-xi-clear]', app).forEach(function (btn) {
+      btn.onclick = function () {
+        var tid = btn.getAttribute('data-xi-clear');
+        $all('[data-xi-team="' + tid + '"]', app).forEach(function (box) { box.checked = false; });
+        refreshXIState();
+      };
+    });
+    // Inline add-player: persists to the squad (same save path and
+    // squad cap as the Teams tab), selects the new player, saves
+    // the XI and re-renders.
+    $all('.xi-add-form', app).forEach(function (form) {
+      form.onsubmit = async function (e) {
+        e.preventDefault();
+        if (!canAddToSquad) return toast('Not allowed.', 'error');
+        var tid = form.getAttribute('data-team');
+        var name = form.elements.namedItem('pname').value.trim();
+        if (!name) return;
+        var newId = null;
+        if (ctx.isStandalone) {
+          var r = await Storage.addStandalonePlayer(m.id, { name: name, teamId: tid, role: 'All-rounder' }, ppt);
+          if (!r.ok) return toast(r.reason === 'squad-full' ? 'Squad is full (' + ppt + ').' : 'Could not add player.', 'error');
+          newId = r.player.id;
+          m = Storage.getMatch(m.id) || m;
+        } else {
+          var count = (t.players || []).filter(function (p) { return p.teamId === tid; }).length;
+          if (count >= settings.squadSize) return toast('Squad is full (' + settings.squadSize + '). Increase squad size in Settings to add more.', 'error');
+          var dup = (t.players || []).some(function (p) { return p.teamId === tid && p.name.toLowerCase() === name.toLowerCase(); });
+          if (dup) return toast(name + ' is already in this squad.', 'error');
+          newId = Storage.uid('p');
+          t.players.push({ id: newId, name: name, teamId: tid, role: 'All-rounder' });
+          var resT = await Storage.saveTournament(t);
+          if (saveFailed(resT)) return;
+        }
+        Storage.logActivity(user().id, 'player.add', matchTitle(t, m) + ': ' + name + ' (added at match setup)');
+        m.playingXI = m.playingXI || {};
+        var prev = m.playingXI[tid] || [];
+        m.playingXI[tid] = XiSelect.orderSelection(prev, checkedIds(tid).concat([newId]));
+        var res = await Storage.saveMatch(m);
+        if (saveFailed(res)) return;
+        toast(name + ' added and selected.');
+        render();
+      };
+    });
     var xiSave = $('#xi-save');
     if (xiSave) xiSave.onclick = async function () {
       if (!editable) return toast('Not allowed.', 'error');
       var ok = true;
       [m.teamAId, m.teamBId].forEach(function (tid) {
-        var checked = $all('[data-xi-team="' + tid + '"]:checked', app).map(function (c) { return c.getAttribute('data-xi-player'); });
-        // Preserve previous batting order for still-selected players
-        var prev = (m.playingXI && m.playingXI[tid]) || [];
-        var ordered = prev.filter(function (pid) { return checked.indexOf(pid) !== -1; })
-          .concat(checked.filter(function (pid) { return prev.indexOf(pid) === -1; }));
-        if (ordered.length > ppt) { ok = false; toast(teamName(t, tid) + ': select at most ' + ppt + ' players.', 'error'); }
+        var ordered = XiSelect.orderSelection((m.playingXI && m.playingXI[tid]) || [], checkedIds(tid));
+        if (ordered.length > ppt) { ok = false; toast(teamName(t, tid) + ': ' + ordered.length + ' selected, max ' + ppt + ' — remove ' + (ordered.length - ppt) + '.', 'error'); }
         m.playingXI[tid] = ordered;
       });
-      if (!ok) return;
+      if (!ok) { refreshXIState(); return; }
       var res = await Storage.saveMatch(m);
       if (saveFailed(res)) return;
       Storage.logActivity(user().id, 'match.xi', matchTitle(t, m));
       toast('Playing XIs saved.'); render();
     };
+    refreshXIState();
     var sf = $('#start-form');
     if (sf) sf.onsubmit = async function (e) {
       e.preventDefault();
@@ -3124,7 +3375,7 @@
       (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls · RRR ' + s.rrr.toFixed(2) : '') : '') +
       ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ' balls) · Last 5 overs: ' + s.lastFiveOversRuns + ' runs</div>' +
       (s.revisedTarget && typeof RevisedTarget !== 'undefined'
-        ? '<div class="rain-line">🌧 ' + esc(RevisedTarget.summaryLine(s.revisedTarget)) +
+        ? '<div class="rain-line">' + ic('rain') + esc(RevisedTarget.summaryLine(s.revisedTarget)) +
           (!s.inningsEnded && RevisedTarget.parLine(s.revisedTarget, s)
             ? ' · ' + esc(RevisedTarget.parLine(s.revisedTarget, s)) : '') + '</div>'
         : '');
@@ -3297,7 +3548,7 @@
       ? '<a href="#/">← Home</a> · <span class="badge badge-standalone">Standalone match</span> · Owner: ' + esc(userName(ctx.ownerId))
       : '<a href="#/tournament/' + t.id + '?tab=fixtures">← ' + esc(t.name) + '</a>') + '</p>' +
       '<div class="row spread"><h1>' + esc(matchTitle(t, m)) + '</h1>' +
-      (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</div>' +
+      (m.status === 'live' ? '<span class="badge badge-live">' + ic('live', { size: 11 }) + 'LIVE</span>' : statusBadge(m.status)) + '</div>' +
       '<p class="muted small">' + (m.label ? esc(m.label) + ' · ' : '') + esc(schedLabel(m)) +
       ' · ' + (settings.oversPerInnings == null ? 'Unlimited overs' : settings.oversPerInnings + ' overs') +
       ' · ' + ballTypeIcon(settings.ballType) + ' ' + esc(settings.ballType) + ' ball' +
@@ -3308,13 +3559,13 @@
       (can('match.edit', { match: m, tournament: t }) ? '<a class="btn" href="#/match/' + m.id + '/edit">Edit match</a>' : '') +
       (can('score.reset', { match: m, tournament: t }) && score ? '<button class="btn" id="btn-reset-score">Reset score</button>' : '') +
       (can('match.delete', { match: m, tournament: t }) ? '<button class="btn btn-danger" id="btn-delete-match">Delete match</button>' : '') +
-      '<button class="btn" type="button" id="btn-share-jump">📲 Share</button>' +
-      (headToHeadHref(t, m) ? '<a class="btn" href="' + headToHeadHref(t, m) + '">⚔ Head-to-head</a>' : '') +
-      '<button class="btn btn-primary" type="button" id="btn-pdf">⬇ Download PDF scorecard</button>' +
-      '<button class="btn" type="button" id="btn-print">🖨 Print</button></div>';
+      '<button class="btn" type="button" id="btn-share-jump">' + ic('share') + 'Share</button>' +
+      (headToHeadHref(t, m) ? '<a class="btn" href="' + headToHeadHref(t, m) + '">' + ic('swords') + 'Head-to-head</a>' : '') +
+      '<button class="btn btn-primary" type="button" id="btn-pdf">' + ic('download') + 'Download PDF scorecard</button>' +
+      '<button class="btn" type="button" id="btn-print">' + ic('print') + 'Print</button></div>';
     var shareInfo = matchShareInfo(t, m, score);
     if (shareInfo) html += Share.shareCardHTML(shareInfo);
-    if (m.result) html += '<div class="result-banner">🏆 ' + esc(m.result.text) + '</div>';
+    if (m.result) html += '<div class="result-banner">' + ic('trophy') + esc(m.result.text) + '</div>';
     html += momCardHTML(t, m);
     if (m.status === 'completed' && can('match.score', { match: m, tournament: t })) {
       html += '<p class="small muted no-print">Undo/redo lock once the result is final. To correct this match, an admin, owner, co-owner, or co-organizer can use Reset score above and re-score it.</p>';
@@ -3405,7 +3656,7 @@
         (total ? (labelPrefix || T('match.undoLastBall')) + ' (' + (total === 1 ? T('match.ballScored') : T('match.ballsScored', { n: total })) + ')'
                : T('match.undoSwap')) + '</button>'
       : '<button class="btn" type="button" id="btn-undo" disabled>↩ ' + T('match.undoNoBalls') + '</button>';
-    var redo = '<button class="btn" type="button" id="btn-redo"' + (redoN ? '' : ' disabled') + '>↪ ' + T('match.redo') + ' (' + num(redoN) + ')</button>';
+    var redo = '<button class="btn" type="button" id="btn-redo"' + (redoN ? '' : ' disabled') + '>' + ic('redo') + ' ' + T('match.redo') + ' (' + num(redoN) + ')</button>';
     return undo + redo;
   }
 
@@ -3466,7 +3717,7 @@
 
     var html = '<div class="' + ScorerPad.viewClass(padMode) + '">' +
       '<p class="small"><a href="#/match/' + m.id + '">← ' + T('match.publicScorecard') + '</a> · ' + esc(t.name) + '</p>' +
-      '<div class="row spread"><h1>' + T('match.scoring') + ' · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● ' + T('common.live') + '</span></div>' +
+      '<div class="row spread"><h1>' + T('match.scoring') + ' · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">' + ic('live', { size: 11 }) + T('common.live') + '</span></div>' +
       (can('score.reset', { match: m, tournament: t }) ? '<div class="row no-print" style="margin-bottom:.6rem"><button class="btn btn-sm" id="btn-reset-score-scoring">Reset score (start over)</button></div>' : '') +
       '<div class="card innings-card" style="border-top:4px solid ' + teamColor(t, innMeta.battingTeamId) + '">' + teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeamName) + ' ' + num(s.runs) + '/' + num(s.wickets) + '</span> <span class="score-sub">(' + num(s.overs) + ' ' + T('common.ov') + ')</span>' +
       (s.freeHitNext && !s.inningsEnded ? ' <span class="badge badge-freehit">FREE HIT</span>' : '') +
@@ -3474,9 +3725,9 @@
       (s.target != null ? ' · ' + T('match.target') + ' ' + num(s.target) + (s.rrr != null && !s.inningsEnded ? ' · ' + T('match.needOff', { runs: s.runsNeeded, balls: s.ballsRemaining }) + ' · RRR ' + num(s.rrr.toFixed(2)) : '') : '') +
       ' · ' + T('match.partnership') + ' ' + num(s.partnership.runs) + ' (' + num(s.partnership.balls) + ')</div>' +
       '<div class="small muted" style="margin-top:.4rem">' +
-      (state.strikerId ? '🏏 ' + playerAvatarFor(t, state.strikerId, null, 'sm') + '<strong>' + esc(playerName(t, state.strikerId)) + '</strong> *' : '🏏 —') +
+      (state.strikerId ? ic('bat') + playerAvatarFor(t, state.strikerId, null, 'sm') + '<strong>' + esc(playerName(t, state.strikerId)) + '</strong> *' : ic('bat') + '—') +
       ' · ' + (state.nonStrikerId ? playerAvatarFor(t, state.nonStrikerId, null, 'sm') + esc(playerName(t, state.nonStrikerId)) : '—') +
-      ' · 🎳 ' + (state.bowlerId ? playerAvatarFor(t, state.bowlerId, null, 'sm') + esc(playerName(t, state.bowlerId)) : T('match.chooseBowler')) +
+      ' · ' + ic('ball', { color: '#37474F' }) + (state.bowlerId ? playerAvatarFor(t, state.bowlerId, null, 'sm') + esc(playerName(t, state.bowlerId)) : T('match.chooseBowler')) +
       '<br>' + T('match.lastUpdatedBy') + ' ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) + '</div>' +
       '<div class="ball-chips" style="margin-top:.5rem">' +
       (state.currentOver.descriptions.length ? state.currentOver.descriptions.map(function (d) {
@@ -3507,7 +3758,7 @@
     var rainLive = typeof RevisedTarget !== 'undefined' && score.currentInnings === 1 &&
       !Scoring.isSuperOverInnings(innMeta) && !s.inningsEnded && settings.oversPerInnings != null;
     if (rainLive) {
-      html += '<div class="card rain-card"><div class="row spread"><strong>🌧 Rain — revise target</strong>' +
+      html += '<div class="card rain-card"><div class="row spread"><strong>' + ic('rain') + 'Rain — revise target</strong>' +
         '<button class="btn btn-sm" type="button" id="btn-rain">Revise target…</button></div>' +
         (s.revisedTarget
           ? '<p class="small" style="margin:.4rem 0 0">' + esc(RevisedTarget.summaryLine(s.revisedTarget)) +
@@ -4031,7 +4282,7 @@
       'Resource: Team 1 ' + RevisedTarget.fmtPct(calc.resource1 != null ? calc.resource1 : calc.resource2) +
       (calc.resource1 != null ? ' vs Team 2 ' + RevisedTarget.fmtPct(calc.resource2) : '') +
       (calc.resourceLost != null ? ' · resource lost ' + RevisedTarget.fmtPct(calc.resourceLost) : '') + '</p>';
-    (calc.warnings || []).forEach(function (w) { html += '<p class="small muted">⚠ ' + esc(w) + '</p>'; });
+    (calc.warnings || []).forEach(function (w) { html += '<p class="small muted">' + ic('warning') + esc(w) + '</p>'; });
     if (extra) html += extra;
     return html;
   }
@@ -4047,7 +4298,7 @@
       var s2 = Scoring.summary(replayInnings(t, m, inn2));
       var snap = inn2.revisedTarget || null;
       var method = snap ? snap.method : 'resource';
-      openModal('<h3>🌧 Rain — revise target</h3>' +
+      openModal('<h3>' + ic('rain') + 'Rain — revise target</h3>' +
         '<p class="small">' + esc(teamName(t, inn2.battingTeamId)) + ' are ' + s2.runs + '/' + s2.wickets +
         ' (' + s2.overs + ' ov), chasing ' + s2.target + '. ' +
         'Balls remaining now: ' + s2.ballsRemaining + '.</p>' +
@@ -4120,7 +4371,7 @@
     var rainSection = '';
     if (rainCtx) {
       var endedEarly = score.innings[0].endedManually && !s1.allOut && s1.legalBalls < rainCtx.team1.quotaBalls;
-      rainSection = '<div class="rain-box"><label class="row" style="gap:.5rem"><input type="checkbox" id="rain-enabled"> <strong>🌧 Rain-shortened chase — revise the target</strong></label>' +
+      rainSection = '<div class="rain-box"><label class="row" style="gap:.5rem"><input type="checkbox" id="rain-enabled"> <strong>' + ic('rain') + 'Rain-shortened chase — revise the target</strong></label>' +
         (endedEarly ? '<p class="small muted">Innings 1 ended early with wickets in hand, so the calculator credits Team 1 only with the resource they used — the target may rise above ' + (s1.runs + 1) + '.</p>' : '') +
         '<div id="rain-fields" style="display:none"><div class="form-grid">' +
         '<div><label for="rain-method">Method</label><select id="rain-method">' + rainMethodOptions('resource') + '</select></div>' +
@@ -4313,10 +4564,11 @@
       '<div><h1>CricMan</h1><p class="hero-tag">Cricket tournaments &amp; live scoring</p></div></div>' +
       '<div class="card login-card"><h2 class="login-title">Login</h2><form id="login-form">' +
       '<label for="li-user">Username</label><input type="text" id="li-user" autocomplete="username" required>' +
-      '<label for="li-pass">Password</label><input type="password" id="li-pass" autocomplete="current-password" required>' +
+      '<label for="li-pass">Password</label>' + passwordFieldHTML('li-pass', 'current-password') +
       '<button class="btn btn-primary" type="submit" style="margin-top:1rem;width:100%">Login</button></form>' +
       '<p class="small muted" style="margin-top:1rem">Fresh install? Log in as <strong>admin / admin123</strong>, then change the password and create accounts for your scorers.<br>' +
       'There is no public sign-up: an admin creates accounts. Visitors can watch matches without logging in.</p></div>';
+    wirePasswordToggles(app);
     $('#login-form').onsubmit = async function (e) {
       e.preventDefault();
       var r = await Auth.login($('#li-user').value, $('#li-pass').value);
@@ -4358,17 +4610,56 @@
       (mine.length ? '<div class="grid grid-2">' + mine.map(tournamentCard).join('') + '</div>' : '<div class="empty">You have not created or co-own a tournament yet.</div>') +
       '<h2>Assigned to me</h2>' +
       (assigned.length ? '<div class="grid grid-2">' + assigned.map(tournamentCard).join('') + '</div>' : '<div class="empty">No tournament assignments yet.</div>') +
-      '<div class="card"><h3>Change password</h3><form id="pw-form"><div class="form-grid">' +
-      '<div><label for="pw-cur">Current password</label><input type="password" id="pw-cur" required></div>' +
-      '<div><label for="pw-new">New password (min 6)</label><input type="password" id="pw-new" required></div></div>' +
-      '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Change password</button></form></div>';
+      '';
     app.innerHTML = html;
+  }
+
+  // Account settings (FR-AUTH-09): the change-password form lives
+  // here, reached from the navbar Settings item — not the home page.
+  function viewUserSettings(app) {
+    var u = user();
+    if (!u) {
+      app.innerHTML = '<div class="empty"><h2>' + T('settings.title') + '</h2><p>' + T('settings.loginFirst') + '</p>' +
+        '<p><a class="btn btn-primary" href="#/login">' + T('nav.login') + '</a></p></div>';
+      return;
+    }
+    app.innerHTML = '<h1>' + ic('gear') + T('settings.title') + '</h1>' +
+      '<div class="card"><h3>' + T('settings.account') + '</h3>' +
+      '<p><strong>' + esc(u.displayName) + '</strong></p>' +
+      '<p class="small muted">' + T('settings.username') + ': ' + esc(u.username) + ' · ' +
+      T('settings.role') + ': ' + esc(u.role === 'admin' ? T('nav.admin') : u.role) + '</p></div>' +
+      '<div class="card"><h3>' + ic('lock') + T('settings.changePassword') + '</h3><form id="pw-form"><div class="form-grid">' +
+      '<div><label for="pw-cur">' + T('settings.currentPassword') + '</label>' + passwordFieldHTML('pw-cur', 'current-password') + '</div>' +
+      '<div><label for="pw-new">' + T('settings.newPassword') + '</label>' + passwordFieldHTML('pw-new', 'new-password') + '</div></div>' +
+      '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">' + T('settings.changeBtn') + '</button></form></div>';
+    wirePasswordToggles(app);
     $('#pw-form').onsubmit = async function (e) {
       e.preventDefault();
       var r = await Auth.changeOwnPassword(u, $('#pw-cur').value, $('#pw-new').value);
       if (!r.ok) return toast(r.error, 'error');
-      toast('Password changed.'); render();
+      toast(T('settings.passwordChanged')); render();
     };
+  }
+
+  // Password input with a show/hide eye toggle (FR-AUTH-09).
+  function passwordFieldHTML(id, autocomplete) {
+    return '<span class="pw-wrap"><input type="password" id="' + id + '" autocomplete="' + autocomplete + '" required>' +
+      '<button type="button" class="pw-toggle" data-pw-toggle="' + id + '" aria-label="' + T('login.showPassword') + '" aria-pressed="false">' +
+      ic('eye', { size: 18 }) + '</button></span>';
+  }
+  function wirePasswordToggles(root) {
+    $all('[data-pw-toggle]', root).forEach(function (btn) {
+      btn.onclick = function () {
+        var input = document.getElementById(btn.getAttribute('data-pw-toggle'));
+        if (!input) return;
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.innerHTML = ic(show ? 'eyeOff' : 'eye', { size: 18 });
+        btn.setAttribute('aria-label', show ? T('login.hidePassword') : T('login.showPassword'));
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        input.focus();
+      };
+    });
   }
 
   /* ---------- Admin ---------- */

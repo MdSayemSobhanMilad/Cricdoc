@@ -23,6 +23,10 @@
 (function (global) {
   'use strict';
 
+  var Icons = (typeof module !== 'undefined' && module.exports)
+    ? require('./icons.js') : global.Icons;
+  function ic(name, opts) { return Icons ? Icons.icon(name, opts) : ''; }
+
   var STORAGE_KEY = 'cricman_scorer_pad';
   var MODES = ['standard', 'big'];
   var DEFAULT_MODE = 'standard';
@@ -141,7 +145,7 @@
     var big = isBig(mode);
     var L = labels || {};
     return '<button class="btn btn-sm pad-toggle' + (big ? ' pad-toggle-on' : '') + '" type="button" id="btn-pad-toggle" aria-pressed="' +
-      (big ? 'true' : 'false') + '" title="' + esc(describe(mode)) + '">🔘 ' + esc(L.bigButtons || 'Big buttons') + ': ' + (big ? esc(L.on || 'On') : esc(L.off || 'Off')) + '</button>';
+      (big ? 'true' : 'false') + '" title="' + esc(describe(mode)) + '">' + ic('radio') + esc(L.bigButtons || 'Big buttons') + ': ' + (big ? esc(L.on || 'On') : esc(L.off || 'Off')) + '</button>';
   }
 
   // Class hooks the scoring view puts on its wrapper so CSS can

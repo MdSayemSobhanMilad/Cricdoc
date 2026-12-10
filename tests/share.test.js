@@ -155,10 +155,10 @@ test('completed score text leads with the result; upcoming with the fixture', fu
     innings: [{ team: 'A', runs: 150, wickets: 8, overs: '20' }, { team: 'B', runs: 138, wickets: 9, overs: '20' }],
     url: 'https://x.test/#/match/m2'
   });
-  has(done, '🏆 A won by 12 runs');
+  has(done, 'A won by 12 runs');
   has(done, 'B 138/9 (20 ov)');
   var soon = Share.scoreText({ title: 'A vs B', status: 'upcoming', url: 'https://x.test/#/match/m3' });
-  has(soon, '🏏 A vs B');
+  has(soon, 'A vs B');
   has(soon, 'Scorecard on CricMan:');
 });
 

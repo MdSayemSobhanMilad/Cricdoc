@@ -359,7 +359,7 @@
     var ev = { type: 'revision', at: rawEvent.at || null,
       target: state.target, oversLimit: state.config.oversLimit,
       revisedTarget: rawEvent.revisedTarget || null,
-      computed: { totalRuns: 0, isLegal: false, wasFreeHit: false, penalty: 0, description: '🌧' } };
+      computed: { totalRuns: 0, isLegal: false, wasFreeHit: false, penalty: 0, description: 'Rain revision' } };
     state.balls.push(ev);
     if (state.totalRuns >= state.target) {
       state.inningsEnded = true; state.endReason = 'target';

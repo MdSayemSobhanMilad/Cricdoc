@@ -377,7 +377,8 @@ test('app wires nav, routes, picker and pair views', () => {
 test('match page and Stats tab link into head-to-head', () => {
   const app = read('public/js/app.js');
   has(app, 'headToHeadHref(t, m)');
-  has(app, '⚔ Head-to-head');
+  has(app, "ic('swords')");
+  has(app, 'Head-to-head</a>');
   has(app, 'Rivalries — head-to-head');
 });
 
@@ -391,7 +392,7 @@ test('styles use hub tokens for the rivalry hero and bars', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.23.0');
+  eq(pkg.version, '9.24.0');
   has(pkg.scripts.test, 'tests/headtohead.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.17.0:**");
@@ -399,7 +400,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-STA-17');
   has(srs, 'FR-STA-19');
-  has(srs, '| Document version | 2.22.0 |');
+  has(srs, '| Document version | 2.23.0 |');
   has(srs, 'v9.17.0');
 });
 

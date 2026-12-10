@@ -42,6 +42,9 @@
     ? require('./scoring.js') : global.Scoring;
   var Settings = (typeof module !== 'undefined' && module.exports)
     ? require('./settings.js') : global.Settings;
+  var Icons = (typeof module !== 'undefined' && module.exports)
+    ? require('./icons.js') : global.Icons;
+  function ic(name, opts) { return Icons ? Icons.icon(name, opts) : ''; }
 
   var BATTING_MARKS = [50, 100, 150, 200];
   var BOWLER_WICKET_TYPES = { bowled: 1, caught: 1, lbw: 1, stumped: 1, hitwicket: 1 };
@@ -325,10 +328,10 @@
   }
 
   function bannerIcon(banner) {
-    if (banner.type === 'hatTrick' || banner.type === 'hatTrickBall') return '🎩';
-    if (banner.type === 'fiveWickets') return '🎳';
-    if (banner.type === 'hundred' || banner.type === 'battingMark') return '💯';
-    return '🏏';
+    if (banner.type === 'hatTrick' || banner.type === 'hatTrickBall') return 'hat';
+    if (banner.type === 'fiveWickets') return 'ball';
+    if (banner.type === 'hundred' || banner.type === 'battingMark') return 'hundred';
+    return 'bat';
   }
 
   /*
@@ -341,7 +344,7 @@
     if (!banners.length) return '';
     return '<div class="milestone-banners">' + banners.map(function (b) {
       return '<div class="milestone-banner milestone-' + b.kind + '" role="status">' +
-        '<span class="milestone-icon" aria-hidden="true">' + bannerIcon(b) + '</span>' +
+        '<span class="milestone-icon" aria-hidden="true">' + ic(bannerIcon(b), bannerIcon(b) === 'ball' ? { color: '#37474F' } : null) + '</span>' +
         '<span><strong>' + esc(b.label) + '</strong>' +
         (b.detail ? ' <span class="milestone-detail">' + esc(b.detail) + '</span>' : '') +
         '</span></div>';
@@ -504,17 +507,17 @@
     }
     var c = result.counts;
     var html = '<div class="milestone-counts">' +
-      '<span class="team-pill">🏏 ' + c.fifties + ' fift' + (c.fifties === 1 ? 'y' : 'ies') + '</span>' +
-      '<span class="team-pill">💯 ' + c.hundreds + ' hundred' + (c.hundreds === 1 ? '' : 's') + '</span>' +
-      '<span class="team-pill">🎳 ' + c.fiveFors + ' five-for' + (c.fiveFors === 1 ? '' : 's') + '</span>' +
-      '<span class="team-pill">🎩 ' + c.hatTricks + ' hat-trick' + (c.hatTricks === 1 ? '' : 's') + '</span></div>';
+      '<span class="team-pill">' + ic('bat') + c.fifties + ' fift' + (c.fifties === 1 ? 'y' : 'ies') + '</span>' +
+      '<span class="team-pill">' + ic('hundred') + c.hundreds + ' hundred' + (c.hundreds === 1 ? '' : 's') + '</span>' +
+      '<span class="team-pill">' + ic('ball', { color: '#37474F' }) + c.fiveFors + ' five-for' + (c.fiveFors === 1 ? '' : 's') + '</span>' +
+      '<span class="team-pill">' + ic('hat') + c.hatTricks + ' hat-trick' + (c.hatTricks === 1 ? '' : 's') + '</span></div>';
 
     if (result.batting.length) {
       html += '<h4>Fifties &amp; hundreds</h4><div class="table-wrap"><table><thead><tr>' +
         '<th>Batter</th><th>Team</th><th class="num">Score</th><th class="num">Balls</th>' +
         '<th class="num">4s/6s</th><th class="num">Balls to ' + 'mark</th><th>Match</th><th>Date</th></tr></thead><tbody>' +
         result.batting.map(function (e) {
-          return '<tr class="milestone-row"><td>' + (e.mark >= 100 ? '💯' : '🏏') + ' <strong>' + esc(e.name) + '</strong>' +
+          return '<tr class="milestone-row"><td>' + (e.mark >= 100 ? ic('hundred') : ic('bat')) + ' <strong>' + esc(e.name) + '</strong>' +
             ' <span class="badge">' + e.mark + '</span></td>' +
             '<td>' + esc(e.teamName || '—') + (e.opponentName ? ' <span class="muted">v ' + esc(e.opponentName) + '</span>' : '') + '</td>' +
             '<td class="num"><strong>' + e.runs + (e.notOut ? '*' : '') + '</strong></td>' +
@@ -529,7 +532,7 @@
         '<th>Bowler</th><th>Team</th><th class="num">Figures</th><th class="num">At 5th wicket</th>' +
         '<th>Match</th><th>Date</th></tr></thead><tbody>' +
         result.bowling.map(function (e) {
-          return '<tr class="milestone-row"><td>🎳 <strong>' + esc(e.name) + '</strong></td>' +
+          return '<tr class="milestone-row"><td>' + ic('ball', { color: '#37474F' }) + '<strong>' + esc(e.name) + '</strong></td>' +
             '<td>' + esc(e.teamName || '—') + (e.opponentName ? ' <span class="muted">v ' + esc(e.opponentName) + '</span>' : '') + '</td>' +
             '<td class="num"><strong>' + e.overs + '-' + e.runs + '-' + e.wickets + '</strong></td>' +
             '<td class="num">' + esc(e.figuresAtMark) + '</td>' +
@@ -540,7 +543,7 @@
       html += '<h4>Hat-tricks</h4><div class="table-wrap"><table><thead><tr>' +
         '<th>Bowler</th><th>Team</th><th>Three in three</th><th>Match</th><th>Date</th></tr></thead><tbody>' +
         result.hatTricks.map(function (e) {
-          return '<tr class="milestone-row"><td>🎩 <strong>' + esc(e.name) + '</strong></td>' +
+          return '<tr class="milestone-row"><td>' + ic('hat') + '<strong>' + esc(e.name) + '</strong></td>' +
             '<td>' + esc(e.teamName || '—') + (e.opponentName ? ' <span class="muted">v ' + esc(e.opponentName) + '</span>' : '') + '</td>' +
             '<td>Balls ' + esc((e.streakBalls || []).join(', ')) + '</td>' +
             '<td>' + matchLink(e) + '</td><td>' + esc(e.date || '—') + '</td></tr>';
