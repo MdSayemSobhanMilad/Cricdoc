@@ -391,7 +391,7 @@ test('styles use hub tokens for the rivalry hero and bars', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.17.0');
+  eq(pkg.version, '9.18.0');
   has(pkg.scripts.test, 'tests/headtohead.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.17.0:**");
@@ -399,7 +399,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-STA-17');
   has(srs, 'FR-STA-19');
-  has(srs, '| Document version | 2.16.0 |');
+  has(srs, '| Document version | 2.17.0 |');
   has(srs, 'v9.17.0');
 });
 

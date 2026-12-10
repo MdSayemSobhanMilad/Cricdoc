@@ -168,6 +168,25 @@ h3 { font-size: 1rem; margin: .9rem 0 .4rem; letter-spacing: var(--heading-spaci
 .countdown-pill { margin-left: auto; text-align: right; }
 .countdown-pill .cd-main { font-weight: 800; color: var(--brand); }
 .countdown-pill .cd-sub { display: block; font-size: .76rem; color: var(--muted); }
+/* Fixture scheduling (v9.18.0): calendar list, clashes, next-up */
+.next-up-card { border-left: 4px solid var(--brand); }
+.next-up-card h2 { margin: 0; }
+.sched-summary { padding: .7rem 1rem; }
+.sched-toggle { margin: .6rem 0; }
+.conflict-card { border: 1px solid var(--danger-line); background: var(--banner-bg); }
+.conflict-card h3 { color: var(--danger); margin-top: 0; }
+.conflict-card ul { margin: .3rem 0 .3rem 1.1rem; padding: 0; }
+.cal-day { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); margin: .8rem 0; padding: .8rem 1rem; }
+.cal-day.cal-today { border-left: 4px solid var(--brand); }
+.cal-day-head { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: .45rem; margin-bottom: .3rem; }
+.cal-day-head h3 { margin: 0; }
+.cal-match { display: flex; gap: .8rem; align-items: flex-start; padding: .55rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.cal-match:last-child { border-bottom: none; }
+.cal-time { flex: 0 0 5.2rem; font-weight: 800; color: var(--brand); font-variant-numeric: var(--num-variant); }
+.cal-main { flex: 1 1 12rem; min-width: 0; }
+.cal-side { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.cal-actions { flex-basis: 100%; }
+@media (max-width: 640px) { .cal-time { flex-basis: 100%; } .cal-side { align-items: flex-start; } }
 .match-result-line { font-weight: 700; color: var(--navy-2); margin-top: .3rem; }
 /* tournament cards */
 .tournament-card { border-top: 4px solid var(--brand); }

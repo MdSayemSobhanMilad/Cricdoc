@@ -37,6 +37,14 @@
   }
   function user() { return Auth.currentUser(); }
   function fmtDate(d) { return d ? esc(d) : '—'; }
+  // Fixture scheduling (v9.18.0): date + optional start time + venue.
+  function schedTime(m) { return Scheduling.formatTime(m); }
+  function schedLabel(m) { return Scheduling.scheduleLabel(m); }
+  function schedWhen(m) {
+    var d = Scheduling.dateOf(m);
+    if (!d) return 'Date TBC';
+    return fmtDate(d) + (schedTime(m) ? ' · ' + esc(schedTime(m)) : ' · Time TBC');
+  }
   function fmtTime(iso) {
     if (!iso) return '—';
     var d = new Date(iso);
@@ -117,8 +125,7 @@
   }
   function resolved(t, m) { return Settings.resolveSettings(Storage.loadSettings(), t, m || null); }
   function matchesOf(tournamentId) {
-    return Storage.loadMatches().filter(function (m) { return m.tournamentId === tournamentId; })
-      .sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')) || String(a.createdAt).localeCompare(String(b.createdAt)); });
+    return Scheduling.sortedMatches(Storage.loadMatches().filter(function (m) { return m.tournamentId === tournamentId; }));
   }
   function statusBadge(status) {
     return '<span class="badge badge-' + esc(status) + '">' + esc(status) + '</span>';
@@ -251,7 +258,7 @@
     return Pdf.assembleScorecardModel({
       tournamentName: t.name, matchTitle: matchTitle(t, m),
       teamAName: teamName(t, m.teamAId), teamBName: teamName(t, m.teamBId),
-      venue: m.venue || '', date: m.date || '', status: m.status,
+      venue: m.venue || '', date: (m.date || '') + (schedTime(m) ? ' · ' + schedTime(m) : ''), status: m.status,
       resultText: m.result ? m.result.text : null, mom: mom,
       innings: innings, playingXIs: xis, playerNames: playerNamesMap(t),
       generatedAt: new Date()
@@ -596,10 +603,10 @@
       }).join('') + '</span>';
   }
   function countdownPillHTML(m) {
-    var cd = Hub.countdown(m);
+    var cd = Scheduling.scheduleStatus(m);
     if (cd.state === 'live') return '<span class="countdown-pill"><span class="cd-main">Live now</span></span>';
     if (cd.state === 'completed') return '';
-    var sub = m.date ? fmtDate(m.date) + (m.time || m.startTime ? ' · ' + esc(m.time || m.startTime) : '') : '';
+    var sub = Scheduling.dateOf(m) ? schedWhen(m) : '';
     return '<span class="countdown-pill"><span class="cd-main">' + esc(cd.label) + '</span>' +
       (sub ? '<span class="cd-sub">' + sub + '</span>' : '') + '</span>';
   }
@@ -637,8 +644,7 @@
     return '<div class="hero-card"><h3>Next match</h3>' + boxes +
       '<div class="countdown-label">' + esc(cd.label) + '</div>' +
       '<div class="countdown-teams"><a href="#/match/' + next.id + '" style="color:#fff">' + esc(matchTitle(t, next)) + '</a></div>' +
-      '<div class="small">' + (next.label ? esc(next.label) + ' · ' : '') + fmtDate(next.date) +
-      (next.venue ? ' · ' + esc(next.venue) : '') + '</div></div>';
+      '<div class="small">' + (next.label ? esc(next.label) + ' · ' : '') + esc(schedLabel(next)) + '</div></div>';
   }
   function hubHeroHTML(opts) {
     return '<section class="hub-hero"><div class="hub-hero-grid">' +
@@ -703,8 +709,7 @@
       (Storage.isStandalone(m) ? ' <span class="badge badge-standalone">Standalone</span>' : '') + '</div>' +
       (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</div>' +
       '<a href="#/match/' + m.id + '" style="color:inherit"><div class="match-teams">' + teamsHTML + '</div></a>' +
-      '<div class="match-meta">🗓 ' + fmtDate(m.date) + (m.time || m.startTime ? ' · ' + esc(m.time || m.startTime) : '') +
-      (m.venue ? ' &nbsp;📍 ' + esc(m.venue) : '') + '</div>' + resultLine +
+      '<div class="match-meta">🗓 ' + esc(schedLabel(m)) + '</div>' + resultLine +
       '<div class="match-card-foot"><a class="btn btn-sm" href="#/match/' + m.id + '">Scorecard</a>' +
       (can('match.score', { match: m, tournament: t }) && m.status !== 'completed'
         ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">Score</a>' : '') +
@@ -762,7 +767,7 @@
     var allMatches = Storage.loadMatches().filter(function (m) { return tById[m.tournamentId] || Storage.isStandalone(m); });
     function cardT(m) { return tById[m.tournamentId] || tLike(m); }
     var live = allMatches.filter(function (m) { return m.status === 'live'; });
-    var upcoming = allMatches.filter(function (m) { return m.status === 'upcoming'; }).slice(0, 6);
+    var upcoming = Scheduling.sortedMatches(allMatches.filter(function (m) { return m.status === 'upcoming'; })).slice(0, 6);
     var recent = allMatches.filter(function (m) { return m.status === 'completed'; })
       .sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); }).slice(0, 6);
     var ongoing = tournaments.filter(function (t) { return t.status === 'ongoing' || t.status === 'draft'; });
@@ -785,6 +790,14 @@
     html += sectionHeadHTML('🔴 Live now', '#/tournaments', 'All tournaments');
     html += live.length ? '<div class="grid grid-2">' + live.map(function (m) { return matchCard(cardT(m), m); }).join('') + '</div>'
       : '<div class="empty">No live matches right now. When a scorer starts a match, it appears here and updates in real time.</div>';
+    var nextUp = Scheduling.nextUpcoming(allMatches);
+    if (nextUp) {
+      var ncd = Scheduling.scheduleStatus(nextUp);
+      html += '<div class="card next-up-card"><div class="row spread"><h2>⏰ Next match</h2>' + countdownPillHTML(nextUp) + '</div>' +
+        '<p><strong><a href="#/match/' + nextUp.id + '">' + esc(matchTitle(cardT(nextUp), nextUp)) + '</a></strong>' +
+        ' <span class="muted">· ' + esc(cardT(nextUp).name) + (nextUp.label ? ' · ' + esc(nextUp.label) : '') + '</span></p>' +
+        '<p class="small muted">🗓 ' + esc(schedLabel(nextUp)) + ' — ' + esc(ncd.label) + '</p></div>';
+    }
     html += '<div class="dashboard-grid"><div>';
     html += sectionHeadHTML('Upcoming Matches', '#/tournaments', 'View all');
     html += upcoming.length ? upcoming.map(function (m) { return matchCard(cardT(m), m); }).join('')
@@ -1642,85 +1655,160 @@
 
   function tabFixtures(body, t, matches) {
     var canGen = can('fixtures.generate', { tournament: t });
-    var html = bracketHTML(t, matches);
-    html += '<div class="row spread"><h2>Fixtures</h2>' +
-      (can('match.create', { tournament: t }) ? '<a class="btn btn-sm btn-primary no-print" href="#/match/new?tournament=' + t.id + '">+ Add match</a>' : '') + '</div>';
-    if (canGen) {
-      html += '<div class="card no-print"><h3>Generate fixtures</h3><div class="row">' +
-        '<button class="btn btn-sm" id="gen-rr">Round-robin (all pairs)</button>' +
-        '<button class="btn btn-sm" id="gen-ko">Knockout bracket (SF + Final, TBD)</button></div>' +
-        '<p class="small muted">Round-robin adds only missing pairings. Knockout adds TBD semi-finals and a final you fill in by editing each match.</p></div>';
+    var viewMode = 'calendar'; // calendar list first; table keeps every action
+    function actionsHTML(m) {
+      return '<div class="row">' +
+        (can('match.setup', { match: m, tournament: t }) && m.status === 'upcoming' ? '<a class="btn btn-sm" href="#/match/' + m.id + '/setup">Setup</a>' : '') +
+        (can('match.score', { match: m, tournament: t }) && m.status !== 'completed' ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">Score</a>' : '') +
+        (can('match.edit', { match: m, tournament: t }) ? '<a class="btn btn-sm" href="#/match/' + m.id + '/edit">Edit</a>' : '') +
+        (can('score.reset', { match: m, tournament: t }) && Storage.hasScore(m.id) ? '<button class="btn btn-sm" data-reset-score="' + m.id + '">Reset score</button>' : '') +
+        (can('match.delete', { match: m, tournament: t }) ? '<button class="btn btn-sm btn-danger" data-del-match="' + m.id + '">Delete match</button>' : '') +
+        '</div>';
     }
-    if (!matches.length) html += '<div class="empty">No fixtures yet. ' + (canGen ? 'Generate a round-robin or add matches manually.' : '') + '</div>';
-    else {
-      html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>Match</th><th>Date</th><th>Venue</th><th>Status</th><th>Result</th><th class="no-print"></th></tr></thead><tbody>';
-      matches.forEach(function (m) {
+    function calendarHTML() {
+      var groups = Scheduling.groupByDay(matches);
+      var html = '';
+      groups.forEach(function (g) {
+        html += '<section class="cal-day' + (g.isToday ? ' cal-today' : '') + '"><div class="cal-day-head">' +
+          '<h3>' + esc(g.label) + '</h3>' +
+          '<span class="small muted">' + g.counts.total + (g.counts.total === 1 ? ' match' : ' matches') +
+          (g.counts.live ? ' · ' + g.counts.live + ' live' : '') +
+          (g.counts.completed ? ' · ' + g.counts.completed + ' completed' : '') + '</span></div>';
+        g.matches.forEach(function (m) {
+          html += '<div class="cal-match"><div class="cal-time">' +
+            (schedTime(m) ? esc(schedTime(m)) : '<span class="muted">Time TBC</span>') + '</div>' +
+            '<div class="cal-main"><a href="#/match/' + m.id + '"><strong>' + esc(matchTitle(t, m)) + '</strong></a>' +
+            (m.label && m.teamAId ? ' <span class="small muted">· ' + esc(m.label) + '</span>' : '') +
+            '<div class="small muted">' + (m.venue ? '📍 ' + esc(m.venue) + ' · ' : '') +
+            (m.result ? esc(m.result.text) : esc(Scheduling.scheduleStatus(m).label)) + '</div></div>' +
+            '<div class="cal-side">' + (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) +
+            countdownPillHTML(m) + '</div>' +
+            '<div class="cal-actions no-print">' + actionsHTML(m) + '</div></div>';
+        });
+        html += '</section>';
+      });
+      var undated = matches.filter(function (m) { return !Scheduling.dateOf(m); }).length;
+      if (undated) html += '<p class="small muted">' + undated + ' match' + (undated === 1 ? ' has' : 'es have') +
+        ' no date yet — use <strong>Edit</strong> on a match to set its date, start time and venue.</p>';
+      return html;
+    }
+    function tableHTML() {
+      var html = '<div class="card"><div class="table-wrap"><table><thead><tr><th>Match</th><th>Date &amp; time</th><th>Venue</th><th>Status</th><th>Result</th><th class="no-print"></th></tr></thead><tbody>';
+      Scheduling.sortedMatches(matches).forEach(function (m) {
         html += '<tr><td><a href="#/match/' + m.id + '">' + esc(matchTitle(t, m)) + '</a>' +
           (m.label && m.teamAId ? '<div class="small muted">' + esc(m.label) + '</div>' : '') + '</td>' +
-          '<td>' + fmtDate(m.date) + '</td><td>' + esc(m.venue || '—') + '</td>' +
+          '<td>' + schedWhen(m) + '</td><td>' + esc(m.venue || '—') + '</td>' +
           '<td>' + (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</td>' +
           '<td>' + esc(m.result ? m.result.text : '—') + '</td>' +
-          '<td class="no-print"><div class="row">' +
-          (can('match.setup', { match: m, tournament: t }) && m.status === 'upcoming' ? '<a class="btn btn-sm" href="#/match/' + m.id + '/setup">Setup</a>' : '') +
-          (can('match.score', { match: m, tournament: t }) && m.status !== 'completed' ? '<a class="btn btn-sm btn-primary" href="#/match/' + m.id + '/score">Score</a>' : '') +
-          (can('match.edit', { match: m, tournament: t }) ? '<a class="btn btn-sm" href="#/match/' + m.id + '/edit">Edit</a>' : '') +
-          (can('score.reset', { match: m, tournament: t }) && Storage.hasScore(m.id) ? '<button class="btn btn-sm" data-reset-score="' + m.id + '">Reset score</button>' : '') +
-          (can('match.delete', { match: m, tournament: t }) ? '<button class="btn btn-sm btn-danger" data-del-match="' + m.id + '">Delete match</button>' : '') +
-          '</div></td></tr>';
+          '<td class="no-print">' + actionsHTML(m) + '</td></tr>';
       });
-      html += '</tbody></table></div></div>';
+      return html + '</tbody></table></div></div>';
     }
-    body.innerHTML = html;
-    $all('[data-del-match]', body).forEach(function (btn) {
-      btn.onclick = function () {
-        var m = Storage.getMatch(btn.getAttribute('data-del-match'));
-        if (m) deleteMatchFlow(t, m);
+    function renderFixtures() {
+      var html = bracketHTML(t, matches);
+      html += '<div class="row spread"><h2>Fixtures</h2>' +
+        (can('match.create', { tournament: t }) ? '<a class="btn btn-sm btn-primary no-print" href="#/match/new?tournament=' + t.id + '">+ Add match</a>' : '') + '</div>';
+      if (matches.length) {
+        var next = Scheduling.nextUpcoming(matches);
+        var scheduled = matches.filter(function (m) { return Scheduling.dateOf(m); }).length;
+        html += '<div class="card sched-summary"><p class="small" style="margin:0">🗓 <strong>' + scheduled + ' of ' + matches.length +
+          '</strong> matches scheduled' + (next ? ' · Next: <a href="#/match/' + next.id + '">' + esc(matchTitle(t, next)) + '</a> — ' +
+          esc(schedLabel(next)) + ' (' + esc(Scheduling.scheduleStatus(next).label) + ')' : '') + '</p></div>';
+        var conflicts = Scheduling.findConflicts(matches);
+        if (conflicts.length) {
+          html += '<div class="card conflict-card" role="alert"><h3>⚠ Schedule clashes</h3><ul>' +
+            conflicts.map(function (c) {
+              var names = c.matchIds.map(function (id) {
+                var mm = matches.filter(function (x) { return x.id === id; })[0];
+                return mm ? '<a href="#/match/' + mm.id + '">' + esc(matchTitle(t, mm)) + '</a>' : '';
+              }).filter(Boolean).join(' and ');
+              return '<li>' + esc(c.label) + (names ? ' (' + names + ')' : '') + '</li>';
+            }).join('') + '</ul><p class="small muted">Edit a match to move its date, start time or venue.</p></div>';
+        }
+        html += '<div class="row no-print sched-toggle" role="group" aria-label="Fixtures view">' +
+          '<button class="btn btn-sm' + (viewMode === 'calendar' ? ' btn-primary' : '') + '" data-fixtures-view="calendar">📅 Calendar</button>' +
+          '<button class="btn btn-sm' + (viewMode === 'table' ? ' btn-primary' : '') + '" data-fixtures-view="table">Table</button></div>';
+      }
+      if (canGen) {
+        html += '<div class="card no-print"><h3>Generate fixtures</h3>' +
+          '<div class="form-grid"><div><label for="gen-venue">Default venue</label><input type="text" id="gen-venue" placeholder="e.g. Main Ground"></div>' +
+          '<div><label for="gen-time">Start time</label><input type="time" id="gen-time"></div>' +
+          '<div><label for="gen-gap">Days between rounds</label><input type="number" id="gen-gap" min="0" value="1"></div></div>' +
+          '<div class="row" style="margin-top:.6rem">' +
+          '<button class="btn btn-sm" id="gen-rr">Round-robin (all pairs)</button>' +
+          '<button class="btn btn-sm" id="gen-ko">Knockout bracket (SF + Final, TBD)</button></div>' +
+          '<p class="small muted">Round-robin adds only missing pairings, one round per day-step from the tournament start date. ' +
+          'Knockout adds TBD semi-finals and a final you fill in by editing each match. Venue, time and gap apply to the fixtures you generate; edit any match later to change its own.</p></div>';
+      }
+      if (!matches.length) html += '<div class="empty">No fixtures yet. ' + (canGen ? 'Generate a round-robin or add matches manually.' : '') + '</div>';
+      else html += viewMode === 'calendar' ? calendarHTML() : tableHTML();
+      body.innerHTML = html;
+      $all('[data-fixtures-view]', body).forEach(function (btn) {
+        btn.onclick = function () { viewMode = btn.getAttribute('data-fixtures-view'); renderFixtures(); };
+      });
+      $all('[data-del-match]', body).forEach(function (btn) {
+        btn.onclick = function () {
+          var m = Storage.getMatch(btn.getAttribute('data-del-match'));
+          if (m) deleteMatchFlow(t, m);
+        };
+      });
+      $all('[data-reset-score]', body).forEach(function (btn) {
+        btn.onclick = function () {
+          var m = Storage.getMatch(btn.getAttribute('data-reset-score'));
+          if (m) resetScoreFlow(t, m);
+        };
+      });
+      function genDefaults() {
+        var gapRaw = $('#gen-gap') ? Number($('#gen-gap').value) : 1;
+        return { venue: $('#gen-venue') ? $('#gen-venue').value.trim() : '',
+          time: Scheduling.normalizeTime($('#gen-time') ? $('#gen-time').value : ''),
+          gap: isNaN(gapRaw) || gapRaw < 0 ? 1 : Math.floor(gapRaw) };
+      }
+      var rr = $('#gen-rr');
+      if (rr) rr.onclick = async function () {
+        if ((t.teams || []).length < 2) return toast('Add at least 2 teams first.', 'error');
+        var dflt = genDefaults();
+        var existing = {};
+        matchesOf(t.id).forEach(function (m) { if (m.teamAId && m.teamBId) existing[[m.teamAId, m.teamBId].sort().join('|')] = 1; });
+        var toAdd = [];
+        Storage.roundRobinPairs(t.teams.map(function (x) { return x.id; })).forEach(function (pairs, ri) {
+          var roundDate = Scheduling.validDate(t.startDate || '') ? Scheduling.addDays(t.startDate, ri * dflt.gap) : '';
+          pairs.forEach(function (pair) {
+            var key = pair.slice().sort().join('|');
+            if (existing[key]) return;
+            existing[key] = 1;
+            toAdd.push({ id: Storage.uid('m'), tournamentId: t.id, teamAId: pair[0], teamBId: pair[1],
+              label: 'Round ' + (ri + 1), venue: dflt.venue, date: roundDate, time: dflt.time, overs: null, status: 'upcoming',
+              toss: { winnerTeamId: null, decision: null }, playingXI: {}, battingFirstTeamId: null,
+              scorers: [], settings: {}, result: null, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() });
+          });
+        });
+        for (var i = 0; i < toAdd.length; i++) {
+          var res = await Storage.saveMatch(toAdd[i]);
+          if (saveFailed(res)) return;
+        }
+        Storage.logActivity(user().id, 'fixtures.roundRobin', t.name + ': added ' + toAdd.length + ' matches');
+        toast(toAdd.length ? ('Added ' + toAdd.length + ' round-robin matches.') : 'All pairings already exist.');
+        render();
       };
-    });
-    $all('[data-reset-score]', body).forEach(function (btn) {
-      btn.onclick = function () {
-        var m = Storage.getMatch(btn.getAttribute('data-reset-score'));
-        if (m) resetScoreFlow(t, m);
-      };
-    });
-    var rr = $('#gen-rr');
-    if (rr) rr.onclick = async function () {
-      if ((t.teams || []).length < 2) return toast('Add at least 2 teams first.', 'error');
-      var existing = {};
-      matchesOf(t.id).forEach(function (m) { if (m.teamAId && m.teamBId) existing[[m.teamAId, m.teamBId].sort().join('|')] = 1; });
-      var toAdd = [];
-      Storage.roundRobinPairs(t.teams.map(function (x) { return x.id; })).forEach(function (pairs, ri) {
-        pairs.forEach(function (pair) {
-          var key = pair.slice().sort().join('|');
-          if (existing[key]) return;
-          existing[key] = 1;
-          toAdd.push({ id: Storage.uid('m'), tournamentId: t.id, teamAId: pair[0], teamBId: pair[1],
-            label: 'Round ' + (ri + 1), venue: '', date: t.startDate || '', overs: null, status: 'upcoming',
+      var ko = $('#gen-ko');
+      if (ko) ko.onclick = async function () {
+        var dflt = genDefaults();
+        var labels = ['Semi-final 1 (1st vs 4th)', 'Semi-final 2 (2nd vs 3rd)', 'Final (Winner SF1 vs Winner SF2)'];
+        for (var i = 0; i < labels.length; i++) {
+          var koDate = Scheduling.validDate(t.endDate || '')
+            ? Scheduling.addDays(t.endDate, i === 2 ? dflt.gap : 0) : '';
+          var res = await Storage.saveMatch({ id: Storage.uid('m'), tournamentId: t.id, teamAId: null, teamBId: null,
+            label: labels[i], venue: dflt.venue, date: koDate, time: dflt.time, overs: null, status: 'upcoming',
             toss: { winnerTeamId: null, decision: null }, playingXI: {}, battingFirstTeamId: null,
             scorers: [], settings: {}, result: null, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() });
-        });
-      });
-      for (var i = 0; i < toAdd.length; i++) {
-        var res = await Storage.saveMatch(toAdd[i]);
-        if (saveFailed(res)) return;
-      }
-      Storage.logActivity(user().id, 'fixtures.roundRobin', t.name + ': added ' + toAdd.length + ' matches');
-      toast(toAdd.length ? ('Added ' + toAdd.length + ' round-robin matches.') : 'All pairings already exist.');
-      render();
-    };
-    var ko = $('#gen-ko');
-    if (ko) ko.onclick = async function () {
-      var labels = ['Semi-final 1 (1st vs 4th)', 'Semi-final 2 (2nd vs 3rd)', 'Final (Winner SF1 vs Winner SF2)'];
-      for (var i = 0; i < labels.length; i++) {
-        var res = await Storage.saveMatch({ id: Storage.uid('m'), tournamentId: t.id, teamAId: null, teamBId: null,
-          label: labels[i], venue: '', date: t.endDate || '', overs: null, status: 'upcoming',
-          toss: { winnerTeamId: null, decision: null }, playingXI: {}, battingFirstTeamId: null,
-          scorers: [], settings: {}, result: null, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() });
-        if (saveFailed(res)) return;
-      }
-      Storage.logActivity(user().id, 'fixtures.knockout', t.name + ': added SF + Final TBD matches');
-      toast('Knockout bracket added. Edit each match to fill in teams.'); render();
-    };
+          if (saveFailed(res)) return;
+        }
+        Storage.logActivity(user().id, 'fixtures.knockout', t.name + ': added SF + Final TBD matches');
+        toast('Knockout bracket added. Edit each match to fill in teams.'); render();
+      };
+    }
+    renderFixtures();
   }
 
   function tabTeams(body, t) {
@@ -2180,6 +2268,7 @@
       '<div><label for="sa-b">Team B name *</label><input type="text" id="sa-b" required placeholder="e.g. Beta"></div>' +
       '<div><label for="sa-venue">Venue</label><input type="text" id="sa-venue"></div>' +
       '<div><label for="sa-date">Date</label><input type="date" id="sa-date"></div>' +
+      '<div><label for="sa-time">Start time</label><input type="time" id="sa-time"></div>' +
       '<div><label for="sa-overs">Overs per innings (blank = global default ' + (g.oversPerInnings == null ? 'unlimited' : g.oversPerInnings) + ')</label><input type="number" id="sa-overs" min="1"></div>' +
       '<div><label for="sa-ppt">Players per team (blank = global default)</label><input type="number" id="sa-ppt" min="2"></div>' +
       '<div><label for="sa-ball">Ball type</label><select id="sa-ball">' + ['white', 'red', 'pink'].map(function (b) {
@@ -2194,9 +2283,10 @@
       var a = $('#sa-a').value.trim(), b = $('#sa-b').value.trim();
       if (!a || !b) return toast('Both team names are required.', 'error');
       if (a.toLowerCase() === b.toLowerCase()) return toast('Team names must differ.', 'error');
+      if ($('#sa-time').value && !$('#sa-date').value) return toast('Add a date for the start time, or clear the time.', 'error');
       var res = await Storage.createStandaloneMatch(user(), {
         teamAName: a, teamBName: b, venue: $('#sa-venue').value,
-        date: $('#sa-date').value, overs: $('#sa-overs').value,
+        date: $('#sa-date').value, time: Scheduling.normalizeTime($('#sa-time').value), overs: $('#sa-overs').value,
         playersPerTeam: $('#sa-ppt').value, ballType: $('#sa-ball').value
       });
       if (saveFailed(res)) return;
@@ -2215,6 +2305,7 @@
       '<div><label for="sae-b">Team B name</label><input type="text" id="sae-b" value="' + esc(teamB.name) + '"></div>' +
       '<div><label for="sae-venue">Venue</label><input type="text" id="sae-venue" value="' + esc(m.venue || '') + '"></div>' +
       '<div><label for="sae-date">Date</label><input type="date" id="sae-date" value="' + esc(m.date || '') + '"></div>' +
+      '<div><label for="sae-time">Start time</label><input type="time" id="sae-time" value="' + esc(Scheduling.timeOf(m)) + '"></div>' +
       '<div><label for="sae-overs">Overs override (blank = inherit)</label><input type="number" id="sae-overs" min="1" value="' + (m.settings && m.settings.oversPerInnings != null ? m.settings.oversPerInnings : '') + '"></div></div>' +
       '<div class="row" style="margin-top:1rem"><button class="btn btn-primary" type="submit">Save match</button>' +
       '<a class="btn" href="#/match/' + m.id + '">Cancel</a>' +
@@ -2229,8 +2320,9 @@
       var a = $('#sae-a').value.trim(), b = $('#sae-b').value.trim();
       if (!a || !b) return toast('Both team names are required.', 'error');
       if (a.toLowerCase() === b.toLowerCase()) return toast('Team names must differ.', 'error');
+      if ($('#sae-time').value && !$('#sae-date').value) return toast('Add a date for the start time, or clear the time.', 'error');
       teamA.name = a; teamB.name = b;
-      m.venue = $('#sae-venue').value.trim(); m.date = $('#sae-date').value;
+      m.venue = $('#sae-venue').value.trim(); m.date = $('#sae-date').value; m.time = Scheduling.normalizeTime($('#sae-time').value);
       var oversRaw = $('#sae-overs').value;
       m.settings = m.settings || {};
       if (oversRaw === '') delete m.settings.oversPerInnings; else m.settings.oversPerInnings = Number(oversRaw);
@@ -2280,6 +2372,7 @@
       '<label for="mf-label">Label (e.g. Semi-final 1)</label><input type="text" id="mf-label" value="' + esc(m ? (m.label || '') : '') + '">' +
       '<div class="form-grid"><div><label for="mf-venue">Venue</label><input type="text" id="mf-venue" value="' + esc(m ? (m.venue || '') : '') + '"></div>' +
       '<div><label for="mf-date">Date</label><input type="date" id="mf-date" value="' + esc(m ? (m.date || '') : '') + '"></div>' +
+      '<div><label for="mf-time">Start time</label><input type="time" id="mf-time" value="' + esc(m ? Scheduling.timeOf(m) : '') + '"></div>' +
       '<div><label for="mf-overs">Overs override (blank = inherit)</label><input type="number" id="mf-overs" min="1" value="' + (m && m.settings && m.settings.oversPerInnings != null ? m.settings.oversPerInnings : '') + '"></div></div>' +
       '<div class="row" style="margin-top:1rem"><button class="btn btn-primary" type="submit">' + (m ? 'Save match' : 'Create match') + '</button>' +
       '<a class="btn" href="' + (m ? '#/match/' + m.id : '#/tournaments') + '">Cancel</a></div></form></div>' +
@@ -2297,10 +2390,11 @@
       var a = $('#mf-a').value || null, b = $('#mf-b').value || null;
       if (a && b && a === b) return toast('Team A and Team B must differ.', 'error');
       var oversRaw = $('#mf-overs').value;
+      if ($('#mf-time').value && !$('#mf-date').value) return toast('Add a date for the start time, or clear the time.', 'error');
       if (m) {
         if (!can('match.edit', { match: m, tournament: t })) return toast('Not allowed.', 'error');
         m.teamAId = a; m.teamBId = b; m.label = $('#mf-label').value.trim();
-        m.venue = $('#mf-venue').value.trim(); m.date = $('#mf-date').value;
+        m.venue = $('#mf-venue').value.trim(); m.date = $('#mf-date').value; m.time = Scheduling.normalizeTime($('#mf-time').value);
         m.settings = m.settings || {};
         if (oversRaw === '') delete m.settings.oversPerInnings; else m.settings.oversPerInnings = Number(oversRaw);
         m.overs = oversRaw === '' ? null : Number(oversRaw);
@@ -2311,7 +2405,7 @@
       } else {
         if (!can('match.create', { tournament: t })) return toast('Not allowed.', 'error');
         var nm = { id: Storage.uid('m'), tournamentId: t.id, teamAId: a, teamBId: b,
-          label: $('#mf-label').value.trim(), venue: $('#mf-venue').value.trim(), date: $('#mf-date').value,
+          label: $('#mf-label').value.trim(), venue: $('#mf-venue').value.trim(), date: $('#mf-date').value, time: Scheduling.normalizeTime($('#mf-time').value),
           overs: oversRaw === '' ? null : Number(oversRaw), status: 'upcoming',
           toss: { winnerTeamId: null, decision: null }, playingXI: {}, battingFirstTeamId: null,
           scorers: [], settings: oversRaw === '' ? {} : { oversPerInnings: Number(oversRaw) },
@@ -2337,7 +2431,7 @@
     var html = '<p class="small"><a href="#/match/' + m.id + '">← Scorecard</a> · ' +
       (ctx.isStandalone ? '<span class="badge badge-standalone">Standalone match</span>'
         : '<a href="#/tournament/' + t.id + '?tab=fixtures">' + esc(t.name) + ' fixtures</a>') + '</p>' +
-      '<h1>Match setup</h1><p class="muted">' + esc(matchTitle(t, m)) + ' · ' + fmtDate(m.date) + (m.venue ? ' · ' + esc(m.venue) : '') +
+      '<h1>Match setup</h1><p class="muted">' + esc(matchTitle(t, m)) + ' · ' + esc(schedLabel(m)) +
       ' · ' + (settings.oversPerInnings == null ? 'Unlimited overs' : settings.oversPerInnings + ' overs') +
       ' · ' + ppt + ' players per team · ' + ballTypeIcon(settings.ballType) + ' ' + esc(settings.ballType) + ' ball</p>';
     if (!canSetup) html += '<div class="empty">Only organizers and assigned scorers can set up this match. You can still view the scorecard.</div>';
@@ -2862,7 +2956,7 @@
       : '<a href="#/tournament/' + t.id + '?tab=fixtures">← ' + esc(t.name) + '</a>') + '</p>' +
       '<div class="row spread"><h1>' + esc(matchTitle(t, m)) + '</h1>' +
       (m.status === 'live' ? '<span class="badge badge-live">● LIVE</span>' : statusBadge(m.status)) + '</div>' +
-      '<p class="muted small">' + (m.label ? esc(m.label) + ' · ' : '') + fmtDate(m.date) + (m.venue ? ' · ' + esc(m.venue) : '') +
+      '<p class="muted small">' + (m.label ? esc(m.label) + ' · ' : '') + esc(schedLabel(m)) +
       ' · ' + (settings.oversPerInnings == null ? 'Unlimited overs' : settings.oversPerInnings + ' overs') +
       ' · ' + ballTypeIcon(settings.ballType) + ' ' + esc(settings.ballType) + ' ball' +
       (m.toss.winnerTeamId ? ' · Toss: ' + esc(teamName(t, m.toss.winnerTeamId)) + ' chose to ' + esc(m.toss.decision) : '') + '</p>' +

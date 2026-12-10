@@ -10,7 +10,7 @@
  *                          assignments:[{userId, role:'co-owner'|'co-organizer'|'scorer'|'viewer'}],
  *                          startDate, endDate, createdAt, updatedAt}]
  *   cricket_matches      [{id, tournamentId (null = standalone), teamAId, teamBId (null = TBD), label?,
- *                          venue, date, overs (override or null),
+ *                          venue, date, time (HH:MM, optional), overs (override or null),
  *                          status:'upcoming'|'live'|'completed',
  *                          toss:{winnerTeamId, decision}, playingXI:{teamId:[playerIds]},
  *                          battingFirstTeamId, scorers:[userIds], settings:{...overrides},
@@ -448,7 +448,7 @@
     return { tournament: t, teams: t ? (t.teams || []) : [], players: t ? (t.players || []) : [],
       ownerId: t ? t.ownerId : null, isStandalone: false };
   }
-  // data: {teamAName, teamBName, venue, date, overs, playersPerTeam, ballType}
+  // data: {teamAName, teamBName, venue, date, time, overs, playersPerTeam, ballType}
   // Blank overs/playersPerTeam = no match override (global defaults apply).
   // buildStandaloneMatch is the pure record builder (server backend PUTs
   // the result); createStandaloneMatch persists it locally.
@@ -462,6 +462,7 @@
     if (data.ballType) settings.ballType = data.ballType;
     return { id: uid('m'), tournamentId: null, teamAId: teamA.id, teamBId: teamB.id,
       label: 'Standalone match', venue: String(data.venue || '').trim(), date: data.date || '',
+      time: /^\d{1,2}:\d{2}$/.test(String(data.time || '').trim()) ? String(data.time).trim() : '',
       overs: settings.oversPerInnings == null ? null : settings.oversPerInnings,
       status: 'upcoming', toss: { winnerTeamId: null, decision: null }, playingXI: {},
       battingFirstTeamId: null, scorers: [], settings: settings,
