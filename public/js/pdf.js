@@ -255,6 +255,48 @@
       };
     });
   }
+  function bowlingSpellsOf(a) {
+    if (!a || !a.ballsBowled || !a.bowlers || !a.bowlers.length) return null;
+    function phaseText(f) {
+      if (!f) return '—';
+      return f.figures + ' (' + num(f.economy, 2) + ')';
+    }
+    function range(from, to) {
+      return from === to ? 'Over ' + from : 'Overs ' + from + '–' + to;
+    }
+    var ord = ['th', 'st', 'nd', 'rd'];
+    function ordinalPdf(n) {
+      var v = n % 100;
+      return n + (ord[(v - 20) % 10] || ord[v] || ord[0]);
+    }
+    return {
+      phases: (a.phases || []).map(function (p) {
+        return { phase: p.label + ' (' + range(p.fromOver, p.toOver) + ')',
+          overs: p.bowled ? p.oversBowled : '—',
+          runs: p.bowled ? num(p.runs) : '—',
+          wkts: p.bowled ? num(p.wickets) : '—',
+          rr: num(p.runRate, 2) };
+      }),
+      spells: (a.spells || []).map(function (sp) {
+        return { bowler: sp.name || '',
+          spell: ordinalPdf(sp.spellIndex) + ' · ' + range(sp.fromOver, sp.toOver),
+          overs: String(sp.overs), maidens: num(sp.maidens), runs: num(sp.runs),
+          wkts: num(sp.wickets), econ: num(sp.economy, 2),
+          dots: num(sp.dots) + (sp.dotPct != null ? ' (' + num(sp.dotPct, 1) + '%)' : '') };
+      }),
+      bowlers: (a.bowlers || []).map(function (b) {
+        return { bowler: b.name || '',
+          powerplay: phaseText(b.phases && b.phases.powerplay),
+          middle: phaseText(b.phases && b.phases.middle),
+          death: phaseText(b.phases && b.phases.death),
+          overall: phaseText(b) };
+      }),
+      note: 'Figures read overs–maidens–runs–wickets (economy in brackets). ' +
+        'Phases scale with the overs quota: first 30% powerplay, last 25% death overs. ' +
+        'A spell is a bowler\u2019s run of overs at alternate ends; returning after missing ' +
+        'two or more overs starts a new spell.'
+    };
+  }
   function milestoneLinesOf(events) {
     if (!events || !events.length) return null;
     return events.map(function (e) {
@@ -367,6 +409,7 @@
         fowLine: fowLineOf(s.fallOfWickets, playerNames),
         bowling: bowling,
         partnerships: partnershipRowsOf(inn.partnerships),
+        bowlingSpells: bowlingSpellsOf(inn.bowlingSpells),
         milestones: milestoneLinesOf(inn.milestones),
         manhattan: manhattanOf(inn.manhattan),
         wagon: wagonOf(inn.wagon),
@@ -762,6 +805,30 @@
     });
   }
 
+  var PHASE_COLS = [
+    { title: 'Phase', x: 0, w: 232, align: 'left' },
+    { title: 'Overs', x: 238, w: 70, align: 'right' },
+    { title: 'Runs', x: 312, w: 60, align: 'right' },
+    { title: 'Wkts', x: 376, w: 60, align: 'right' },
+    { title: 'RR', x: 440, w: 83, align: 'right' }
+  ];
+  var SPELL_COLS = [
+    { title: 'Bowler', x: 0, w: 150, align: 'left' },
+    { title: 'Spell', x: 154, w: 128, align: 'left' },
+    { title: 'O', x: 286, w: 36, align: 'right' },
+    { title: 'M', x: 326, w: 28, align: 'right' },
+    { title: 'R', x: 358, w: 36, align: 'right' },
+    { title: 'W', x: 398, w: 28, align: 'right' },
+    { title: 'Econ', x: 430, w: 44, align: 'right' },
+    { title: 'Dots', x: 478, w: 45, align: 'right' }
+  ];
+  var BOWLER_PHASE_COLS = [
+    { title: 'Bowler', x: 0, w: 140, align: 'left' },
+    { title: 'Powerplay', x: 144, w: 100, align: 'right' },
+    { title: 'Middle', x: 248, w: 100, align: 'right' },
+    { title: 'Death', x: 352, w: 100, align: 'right' },
+    { title: 'Overall', x: 456, w: 67, align: 'right' }
+  ];
   var PARTNERSHIP_COLS = [
     { title: 'Wicket', x: 0, w: 62, align: 'left' },
     { title: 'Pair', x: 66, w: 232, align: 'left' },
@@ -843,6 +910,23 @@
       }), (inn.bowling || []).map(function (r) {
         return r.initials ? { initials: r.initials, color: r.color } : null;
       }), { headerColor: inn.bowlingColor || inn.color });
+
+      if (inn.bowlingSpells) {
+        b.section('Bowling spells & phases', inn.bowlingColor || inn.color);
+        b.line('Phases', 10, true, 1);
+        b.table(PHASE_COLS, inn.bowlingSpells.phases.map(function (r) {
+          return [r.phase, r.overs, r.runs, r.wkts, r.rr];
+        }), null, { headerColor: inn.bowlingColor || inn.color });
+        b.line('Spells', 10, true, 1);
+        b.table(SPELL_COLS, inn.bowlingSpells.spells.map(function (r) {
+          return [r.bowler, r.spell, r.overs, r.maidens, r.runs, r.wkts, r.econ, r.dots];
+        }), null, { headerColor: inn.bowlingColor || inn.color });
+        b.line('Bowlers by phase', 10, true, 1);
+        b.table(BOWLER_PHASE_COLS, inn.bowlingSpells.bowlers.map(function (r) {
+          return [r.bowler, r.powerplay, r.middle, r.death, r.overall];
+        }), null, { headerColor: inn.bowlingColor || inn.color });
+        b.wrapped(inn.bowlingSpells.note, 8, false, 2);
+      }
 
       if (inn.partnerships) {
         b.section('Partnerships', inn.color);
@@ -980,6 +1064,7 @@
     _textWidth: textWidth,
     _truncateToWidth: truncateToWidth,
     _partnershipRowsOf: partnershipRowsOf,
+    _bowlingSpellsOf: bowlingSpellsOf,
     _milestoneLinesOf: milestoneLinesOf,
     _commentaryRowsOf: commentaryRowsOf,
     _wagonOf: wagonOf

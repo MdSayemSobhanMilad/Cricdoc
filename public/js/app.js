@@ -285,6 +285,7 @@
           summary: Scoring.summary(state), battingCard: batCard,
           bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat,
           partnerships: Partnerships.computePartnerships(state, names),
+          bowlingSpells: BowlingSpells.analyseInnings(state, names),
           milestones: Milestones.computeInningsMilestones(state, names, { teamName: teamName(t, inn.battingTeamId) }).events,
           manhattan: series,
           wagon: wagon,
@@ -1946,6 +1947,20 @@
         return mm ? matchTitle(t, mm) : mid;
       } });
       html += tmsHTML || '<div class="empty">Milestones appear when a batter reaches fifty, a bowler takes five wickets, or someone claims a hat-trick.</div>';
+      html += '</div>';
+    }
+
+    if (typeof BowlingSpells !== 'undefined') {
+      var tbs = BowlingSpells.tournamentBowlingAnalysis(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card"><h3>' + ic('target') + 'Bowling spells & phases</h3>';
+      var tbsHTML = BowlingSpells.tournamentHTML(tbs, {
+        titleFor: function (mid) {
+          var mm = matches.filter(function (y) { return y.id === mid; })[0];
+          return mm ? matchTitle(t, mm) : mid;
+        },
+        linkFor: function (pid, name) { return careerLink(t, pid, name); }
+      });
+      html += tbsHTML || '<div class="empty">Spell and phase analysis appears once matches are scored.</div>';
       html += '</div>';
     }
 
@@ -3618,6 +3633,10 @@
     if (typeof Partnerships !== 'undefined') {
       var pshipHTML = Partnerships.partnershipsHTML(state, state.config.playerNames || {});
       if (pshipHTML) html += '<h3>' + T('match.partnerships') + '</h3>' + pshipHTML;
+    }
+    if (typeof BowlingSpells !== 'undefined') {
+      var spellsHTML = BowlingSpells.inningsHTML(state, state.config.playerNames || {});
+      if (spellsHTML) html += '<h3>' + T('match.bowlingSpells') + '</h3>' + spellsHTML;
     }
     if (typeof Milestones !== 'undefined') {
       var msHTML = Milestones.milestonesHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });

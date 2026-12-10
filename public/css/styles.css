@@ -507,6 +507,9 @@ th, td { padding: .45rem .5rem; }
 /* partnership stands (FR-STA-12…13): milestone rows tinted with hub tokens */
 .pship-milestone { background: var(--accent-soft-bg); }
 .pship-milestone .badge { background: var(--brand); color: var(--on-brand); }
+/* bowling spells & phases (FR-STA-23…25): best-spell row tinted with hub tokens */
+.spell-best { background: var(--accent-soft-bg); }
+.spell-best .badge { background: var(--brand); color: var(--on-brand); }
 /* milestones (FR-STA-14…16): live banners + Stats section, hub tokens only */
 .milestone-banners { display: flex; flex-direction: column; gap: .45rem; margin-top: .6rem; }
 .milestone-banner { display: flex; gap: .55rem; align-items: baseline; border-radius: var(--radius);
