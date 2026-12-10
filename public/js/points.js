@@ -21,17 +21,26 @@
  * Input matches must carry result.innings:
  *   [{ teamId, runs, wickets, legalBalls, allOut, oversQuota }, ...]
  * (the app stores this when a match completes; tests construct it directly).
+ *
+ * Rain-revised matches (FR-SCO-32): the innings-1 entry may carry
+ * nrrRuns (the par score, target - 1) and nrrOversQuota (the revised
+ * chase quota). NRR then credits Team 1 with the par score over the
+ * revised quota — the standard DLS NRR adjustment — while the real
+ * scores stay untouched for display and head-to-head records.
  */
 (function (global) {
   'use strict';
 
   function adjustedBalls(inn) {
-    if (inn.allOut && inn.oversQuota != null) return inn.oversQuota * 6;
+    var quota = inn.nrrOversQuota != null ? inn.nrrOversQuota : inn.oversQuota;
+    if (inn.nrrOversQuota != null) return quota * 6; // revised: par over the full revised quota
+    if (inn.allOut && quota != null) return quota * 6;
     return inn.legalBalls || 0;
   }
+  function nrrRunsOf(inn) { return inn.nrrRuns != null ? inn.nrrRuns : inn.runs; }
   function runRate(inn) {
     var b = adjustedBalls(inn);
-    return b ? inn.runs / (b / 6) : 0;
+    return b ? nrrRunsOf(inn) / (b / 6) : 0;
   }
 
   function computePointsTable(teams, matches, settings) {
@@ -85,8 +94,8 @@
             var bowlRow = inn.teamId === m.teamAId ? b : a;
             if (!batRow || !bowlRow) return;
             var balls = adjustedBalls(inn);
-            batRow.runsFor += inn.runs; batRow.ballsFaced += balls;
-            bowlRow.runsAgainst += inn.runs; bowlRow.ballsBowled += balls;
+            batRow.runsFor += nrrRunsOf(inn); batRow.ballsFaced += balls;
+            bowlRow.runsAgainst += nrrRunsOf(inn); bowlRow.ballsBowled += balls;
           });
         }
       });
@@ -124,7 +133,7 @@
     return sorted;
   }
 
-  var api = { computePointsTable: computePointsTable, adjustedBalls: adjustedBalls, runRate: runRate };
+  var api = { computePointsTable: computePointsTable, adjustedBalls: adjustedBalls, runRate: runRate, nrrRunsOf: nrrRunsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Points = api;
 })(typeof window !== 'undefined' ? window : globalThis);

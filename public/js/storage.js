@@ -226,12 +226,34 @@
   }
 
   function isSwapEv(ev) { return !!ev && ev.type === 'swap'; }
-  // Balls only (swap events excluded) — drives the "N balls scored" label.
+  function isRevisionEv(ev) { return !!ev && ev.type === 'revision'; }
+  // Balls only (swap/revision events excluded) — drives the "N balls scored" label.
   function ballCount(score) {
     if (!score || !score.innings) return 0;
     return score.innings.reduce(function (n, inn) {
-      return n + (inn.balls || []).filter(function (b) { return !isSwapEv(b); }).length;
+      return n + (inn.balls || []).filter(function (b) { return !isSwapEv(b) && !isRevisionEv(b); }).length;
     }, 0);
+  }
+  // Mirror a revision event's target/limit onto the innings meta
+  // (undo restores the prev* snapshot the event carries).
+  function applyRevisionToMeta(inn, ev) {
+    if (!Object.prototype.hasOwnProperty.call(inn, 'originalTarget')) {
+      inn.originalTarget = ev.prevTarget == null ? null : ev.prevTarget;
+    }
+    if (!Object.prototype.hasOwnProperty.call(inn, 'originalOversLimit')) {
+      inn.originalOversLimit = ev.prevOversLimitSet ? ev.prevOversLimit : null;
+    }
+    if (!Object.prototype.hasOwnProperty.call(inn, 'revisedTargetBase')) {
+      inn.revisedTargetBase = ev.prevRevisedTarget || null;
+    }
+    inn.target = ev.target;
+    inn.oversLimit = ev.oversLimit;
+    inn.revisedTarget = ev.revisedTarget || null;
+  }
+  function revertRevisionOnMeta(inn, ev) {
+    inn.target = ev.prevTarget == null ? null : ev.prevTarget;
+    if (ev.prevOversLimitSet) inn.oversLimit = ev.prevOversLimit; else delete inn.oversLimit;
+    if (ev.prevRevisedTarget) inn.revisedTarget = ev.prevRevisedTarget; else delete inn.revisedTarget;
   }
   // All events (balls + swaps) — undo resets to 'upcoming' only when no
   // events remain at all.
@@ -300,6 +322,30 @@
       return { ok: true, newScore: s, newRedo: [], newMatchStatus: null,
         ballsRemaining: ballCount(s), eventsRemaining: eventCount(s) };
     },
+    // Rain revision (FR-SCO-30…32): append a revision event to the
+    // current innings and mirror its target/limit on the meta. The
+    // caller (backend buildRevision) computes the revision from the
+    // freshest score and validates the innings state; this op only
+    // records it. Like a new ball, it clears the redo stack.
+    applyTargetRevision: function (score, redoStack, revision) {
+      if (!score || !score.innings || !score.innings.length) return { ok: false, reason: 'no-score' };
+      if (!revision || revision.target == null || revision.oversLimit == null) {
+        return { ok: false, reason: 'bad-revision' };
+      }
+      var s = deepClone(score);
+      var inn = s.innings[s.currentInnings];
+      var ev = { type: 'revision', at: revision.at || null,
+        target: revision.target, oversLimit: revision.oversLimit,
+        revisedTarget: deepClone(revision.revisedTarget || null),
+        prevTarget: inn.target == null ? null : inn.target,
+        prevOversLimitSet: Object.prototype.hasOwnProperty.call(inn, 'oversLimit'),
+        prevOversLimit: inn.oversLimit == null ? null : inn.oversLimit,
+        prevRevisedTarget: deepClone(inn.revisedTarget || null) };
+      inn.balls.push(ev);
+      applyRevisionToMeta(inn, ev);
+      return { ok: true, newScore: s, newRedo: [], newMatchStatus: null,
+        target: ev.target, ballsRemaining: ballCount(s), eventsRemaining: eventCount(s) };
+    },
     applyUndo: function (score, redoStack, matchStatus) {
       if (!score || !score.innings || !score.innings.length || matchStatus !== 'live') {
         return { ok: false, reason: 'nothing-to-undo' };
@@ -316,22 +362,27 @@
       }
       var inn = s.innings[s.currentInnings];
       var changed = inningsReopened;
-      if (inn.balls && inn.balls.length) { poppedBall = inn.balls[inn.balls.length - 1]; inn.balls.pop(); changed = true; }
+      if (inn.balls && inn.balls.length) {
+        poppedBall = inn.balls[inn.balls.length - 1]; inn.balls.pop(); changed = true;
+        // Undoing a rain revision restores the previous target/limit.
+        if (isRevisionEv(poppedBall)) revertRevisionOnMeta(inn, poppedBall);
+      }
       if (inn.endedManually) { endedManuallyWas = true; delete inn.endedManually; inningsReopened = true; changed = true; }
       if (!changed) return { ok: false, reason: 'nothing-to-undo' };
       var undoneSwap = isSwapEv(poppedBall);
+      var undoneRevision = isRevisionEv(poppedBall);
       if (eventCount(s) === 0) {
         return { ok: true, newScore: null, newMatchStatus: 'upcoming',
           newRedo: (redoStack || []).concat([{ kind: 'restore', score: snapshotBefore }]),
           ballsRemaining: 0, inningsReopened: inningsReopened,
-          matchResetToUpcoming: true, currentInnings: 0, undoneSwap: undoneSwap };
+          matchResetToUpcoming: true, currentInnings: 0, undoneSwap: undoneSwap, undoneRevision: undoneRevision };
       }
       s.status = 'live';
       return { ok: true, newScore: s, newMatchStatus: null,
         newRedo: (redoStack || []).concat([{ kind: 'ball', inningsIndex: s.currentInnings,
           ball: poppedBall, endedManually: endedManuallyWas, droppedInnings: droppedInnings }]),
         ballsRemaining: ballCount(s), inningsReopened: inningsReopened,
-        matchResetToUpcoming: false, currentInnings: s.currentInnings, undoneSwap: undoneSwap };
+        matchResetToUpcoming: false, currentInnings: s.currentInnings, undoneSwap: undoneSwap, undoneRevision: undoneRevision };
     },
     applyRedo: function (score, redoStack, matchStatus) {
       var stack = deepClone(redoStack || []);
@@ -348,7 +399,10 @@
           return { ok: false, reason: 'nothing-to-redo' };
         }
         var inn = s.innings[entry.inningsIndex];
-        if (entry.ball) inn.balls.push(deepClone(entry.ball));
+        if (entry.ball) {
+          inn.balls.push(deepClone(entry.ball));
+          if (isRevisionEv(entry.ball)) applyRevisionToMeta(inn, entry.ball);
+        }
         if (entry.endedManually) inn.endedManually = true;
         if (entry.droppedInnings) {
           s.innings.push(deepClone(entry.droppedInnings));
@@ -364,7 +418,8 @@
         ballsRemaining: ballCount(s), redoRemaining: stack.length,
         inningsRestored: inningsRestored, matchRestarted: matchRestarted,
         currentInnings: s.currentInnings,
-        redoneSwap: entry.kind === 'ball' && isSwapEv(entry.ball) };
+        redoneSwap: entry.kind === 'ball' && isSwapEv(entry.ball),
+        redoneRevision: entry.kind === 'ball' && isRevisionEv(entry.ball) };
     }
   };
 
@@ -588,7 +643,7 @@
     }
     return { ok: true, ballsRemaining: res.ballsRemaining, inningsReopened: res.inningsReopened,
       matchResetToUpcoming: res.matchResetToUpcoming, currentInnings: res.currentInnings,
-      undoneSwap: res.undoneSwap };
+      undoneSwap: res.undoneSwap, undoneRevision: res.undoneRevision };
   }
 
   function loadScore(matchId) { return read(scoreKey(matchId), null); }

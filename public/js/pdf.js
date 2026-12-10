@@ -200,7 +200,8 @@
       });
       var totalLine = 'Total: ' + scoreOf(s);
       if (s.crr != null) totalLine += '  ·  CRR ' + num(s.crr, 2);
-      if (s.target != null) totalLine += '  ·  Target ' + s.target;
+      if (s.target != null) totalLine += '  ·  Target ' + s.target +
+        (s.revisedTarget ? ' (revised, par ' + s.revisedTarget.par + ')' : '');
       return {
         title: inn.superOver
           ? (inn.battingTeamName || 'Team') + ' — Super over ' + (inn.superOverRound || 1)

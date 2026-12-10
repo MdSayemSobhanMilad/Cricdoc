@@ -413,6 +413,11 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .commentary-line.commentary-four { box-shadow: inset 3px 0 0 var(--chart-1); }
 .commentary-line.commentary-milestone .commentary-text { font-weight: 600; }
 .commentary-line.commentary-over-end { background: var(--surface-alt); font-weight: 600; }
+.commentary-line.commentary-revision { background: var(--accent-soft-bg); font-weight: 600; }
+.commentary-latest.commentary-revision { border-left: 3px solid var(--brand); }
+.rain-line { margin-top: .4rem; padding: .45rem .6rem; border-radius: var(--radius); background: var(--accent-soft-bg); color: var(--accent-soft-text); font-size: .9rem; }
+.rain-box { margin: .8rem 0; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-alt); }
+.rain-card { border-left: 4px solid var(--brand); }
 .commentary-line.commentary-innings-end { background: var(--banner-bg); font-weight: 700; }
 
 /* Modal + toast */

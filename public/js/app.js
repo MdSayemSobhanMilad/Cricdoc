@@ -301,12 +301,25 @@
   // Regulation innings only — result.innings feeds points/NRR, and
   // super-over runs must never enter NRR.
   function inningsSummaries(t, m, score) {
-    return (score.innings || []).filter(function (inn) { return !Scoring.isSuperOverInnings(inn); })
-      .map(function (inn) {
-        var s = Scoring.summary(replayInnings(t, m, inn));
-        return { teamId: inn.battingTeamId, runs: s.runs, wickets: s.wickets,
-          legalBalls: s.legalBalls, allOut: s.allOut, oversQuota: s.oversQuota };
-      });
+    var reg = (score.innings || []).filter(function (inn) { return !Scoring.isSuperOverInnings(inn); });
+    var sums = reg.map(function (inn) {
+      var s = Scoring.summary(replayInnings(t, m, inn));
+      return { teamId: inn.battingTeamId, runs: s.runs, wickets: s.wickets,
+        legalBalls: s.legalBalls, allOut: s.allOut, oversQuota: s.oversQuota };
+    });
+    // Rain revisions (FR-SCO-31/32): record the chase target and, for
+    // NRR, credit Team 1 with the par score over the revised quota
+    // (points.js prefers nrrRuns/nrrOversQuota when present). The
+    // real runs stay in `runs` for display and head-to-head.
+    if (sums.length >= 2 && reg[1].target != null) {
+      sums[1].target = reg[1].target;
+      if (reg[1].revisedTarget) {
+        sums[1].revisedTarget = true;
+        sums[0].nrrRuns = reg[1].target - 1;
+        sums[0].nrrOversQuota = sums[1].oversQuota;
+      }
+    }
+    return sums;
   }
   function superOverSummaries(t, m, score) {
     return (score.innings || []).filter(function (inn) { return Scoring.isSuperOverInnings(inn); })
@@ -333,8 +346,13 @@
         team1Id: score.innings[0].battingTeamId, team2Id: score.innings[1].battingTeamId,
         team1Name: teamName(t, score.innings[0].battingTeamId),
         team2Name: teamName(t, score.innings[1].battingTeamId),
-        maxWickets: Scoring.maxWicketsOf(st1)
+        maxWickets: Scoring.maxWicketsOf(st1),
+        target: score.innings[1].target == null ? null : score.innings[1].target,
+        revised: !!score.innings[1].revisedTarget
       });
+      if (score.innings[1].revisedTarget) {
+        result.revisedTarget = score.innings[1].revisedTarget;
+      }
     } else {
       result = { type: 'nr', winnerTeamId: null, text: 'No result' };
     }
@@ -2757,6 +2775,7 @@
     var overs = [];
     var current = [];
     state.balls.forEach(function (b) {
+      if (b && b.type === 'revision') return; // rain revisions are not balls
       current.push(b);
       if (b.computed && b.computed.isLegal && current.filter(function (x) { return x.computed.isLegal; }).length === 6) {
         overs.push(current); current = [];
@@ -2786,7 +2805,12 @@
       (state.freeHitNext && !s.inningsEnded ? '<span class="badge badge-freehit">FREE HIT next ball</span>' : '') + '</div>' +
       '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
       (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls · RRR ' + s.rrr.toFixed(2) : '') : '') +
-      ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ' balls) · Last 5 overs: ' + s.lastFiveOversRuns + ' runs</div>';
+      ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ' balls) · Last 5 overs: ' + s.lastFiveOversRuns + ' runs</div>' +
+      (s.revisedTarget && typeof RevisedTarget !== 'undefined'
+        ? '<div class="rain-line">🌧 ' + esc(RevisedTarget.summaryLine(s.revisedTarget)) +
+          (!s.inningsEnded && RevisedTarget.parLine(s.revisedTarget, s)
+            ? ' · ' + esc(RevisedTarget.parLine(s.revisedTarget, s)) : '') + '</div>'
+        : '');
     // Live milestone banners (fifty/hundred, five-for, hat-trick,
     // and near-misses) under the score while the innings is live.
     if (typeof Milestones !== 'undefined' && !(opts && opts.hideLatest)) {
@@ -2882,7 +2906,8 @@
           var s = Scoring.summary(replayInnings(t, m, inn));
           innings.push({ team: teamName(t, inn.battingTeamId), runs: s.runs, wickets: s.wickets, overs: s.overs });
           if (m.status === 'live' && s.target != null && !s.inningsEnded) {
-            chaseText = teamName(t, inn.battingTeamId) + ' need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls';
+            chaseText = teamName(t, inn.battingTeamId) + ' need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls' +
+              (s.revisedTarget ? ' (revised target ' + s.target + ')' : '');
           }
         });
     }
@@ -3147,6 +3172,21 @@
           '<span class="small muted">' + esc(playerName(t, state.nonStrikerId)) + ' would face the next ball</span></div>'
         : '') + '</div>';
 
+    // Rain revised target (FR-SCO-30): during a live regulation
+    // chase the scorer can shorten the innings and revise the
+    // target; the current revision + par score show here too.
+    var rainLive = typeof RevisedTarget !== 'undefined' && score.currentInnings === 1 &&
+      !Scoring.isSuperOverInnings(innMeta) && !s.inningsEnded && settings.oversPerInnings != null;
+    if (rainLive) {
+      html += '<div class="card rain-card"><div class="row spread"><strong>🌧 Rain — revise target</strong>' +
+        '<button class="btn btn-sm" type="button" id="btn-rain">Revise target…</button></div>' +
+        (s.revisedTarget
+          ? '<p class="small" style="margin:.4rem 0 0">' + esc(RevisedTarget.summaryLine(s.revisedTarget)) +
+            (RevisedTarget.parLine(s.revisedTarget, s) ? ' · ' + esc(RevisedTarget.parLine(s.revisedTarget, s)) : '') + '</p>'
+          : '<p class="small muted" style="margin:.4rem 0 0">Shorten this chase after rain and set a fair revised target (resource model or proportional). The revision is recorded in the ball-by-ball log and can be undone.</p>') +
+        '</div>';
+    }
+
     if (s.inningsEnded) {
       if (score.currentInnings === 0) {
         html += inningsBreakHTML(t, m, score, state);
@@ -3155,7 +3195,9 @@
       } else {
         // Regulation innings 2 ended: a tie offers a super over first.
         var regSums = inningsSummaries(t, m, score);
-        var tied = regSums.length >= 2 && regSums[0].runs === regSums[1].runs;
+        var parScore = (score.innings[1] && score.innings[1].target != null)
+          ? score.innings[1].target - 1 : (regSums.length ? regSums[0].runs : null);
+        var tied = regSums.length >= 2 && parScore != null && regSums[1].runs === parScore;
         if (tied) {
           html += superOverOfferHTML(t, m, score, state);
         } else {
@@ -3390,7 +3432,9 @@
       }
       // Reopened = crossed back into innings 1, cleared a manual end, or
       // removed the ball that had ended the current innings.
-      if (res.undoneSwap) {
+      if (res.undoneRevision) {
+        toast('Rain revision undone — previous target restored.');
+      } else if (res.undoneSwap) {
         toast('Swap undone — ends restored.');
       } else if (res.inningsReopened || (wasEnded && res.currentInnings === wasInnings)) {
         toast('Innings ' + (res.currentInnings + 1) + ' reopened.');
@@ -3467,6 +3511,7 @@
     };
     wireInningsBreak(app, t, m, refreshAfterSave);
     wireSuperOver(app, t, m, refreshAfterSave);
+    wireRain(app, t, m, refreshAfterSave);
   }
 
   /* ---------- Super over (tied-match decider) ---------- */
@@ -3498,8 +3543,12 @@
     var batTeam = Scoring.superOverFirstBattingTeamId(score.innings, 1);
     var bowlTeam = batTeam === m.teamAId ? m.teamBId : m.teamAId;
     var ko = isKnockoutMatch(m);
+    var inn2Meta = score.innings[1] || {};
+    var tieLine = inn2Meta.revisedTarget
+      ? 'Scores are level on the revised target — the chasing side finished on par (' + (inn2Meta.target - 1) + '). '
+      : 'Both teams scored ' + s2.runs + '. ';
     return '<div class="card"><h2>Match tied — super over?</h2>' +
-      '<p>Both teams scored ' + s2.runs + '. ' +
+      '<p>' + tieLine +
       (ko ? 'This is a knockout match, so a winner is needed: play a 1-over super over. '
           : 'Decide the tie with a 1-over super over, or finish the match as tied. ') +
       '<strong>' + esc(teamName(t, batTeam)) + '</strong> batted second, so they bat first in the super over.</p>' +
@@ -3583,6 +3632,147 @@
     };
   }
 
+  /* ---------- Rain revised target (FR-SCO-30…32) ---------- */
+  // Shared inputs for the revised-target calculator, derived from a
+  // score record: Team 1's innings figures and the match's full
+  // overs. Returns null when the match has no overs limit.
+  function rainContext(t, m, score) {
+    var settings = effSettings(t, m);
+    if (settings.oversPerInnings == null || !isFinite(settings.oversPerInnings)) return null;
+    if (!score || !score.innings || !score.innings.length) return null;
+    var st1 = replayInnings(t, m, score.innings[0]);
+    var s1 = Scoring.summary(st1);
+    var fullBalls = settings.oversPerInnings * 6;
+    return { fullBalls: fullBalls, fullOvers: settings.oversPerInnings,
+      maxWickets: Scoring.maxWicketsOf(st1), s1: s1,
+      team1: { quotaBalls: s1.oversQuota != null ? s1.oversQuota * 6 : fullBalls,
+        ballsFaced: s1.legalBalls, wicketsLost: s1.wickets, allOut: s1.allOut } };
+  }
+  // Build a mid-chase revision from a fresh score record. totalOvers
+  // is the innings-2 length after the restart (whole overs). Throws
+  // a scorer-readable Error on bad input (backend surfaces it).
+  function buildRainRevision(t, m, sc, method, totalOvers) {
+    var ctx = rainContext(t, m, sc);
+    if (!ctx) throw new Error('This match has no overs limit to revise.');
+    if (!sc.innings[1] || Scoring.isSuperOverInnings(sc.innings[1])) {
+      throw new Error('Innings 2 has not started yet.');
+    }
+    var inn2 = sc.innings[1];
+    var s2 = Scoring.summary(replayInnings(t, m, inn2));
+    if (s2.inningsEnded) throw new Error('Innings 2 has already ended.');
+    var total = Number(totalOvers);
+    if (!isFinite(total) || total < 0 || Math.floor(total) !== total) {
+      throw new Error('Enter the total overs for innings 2 as a whole number.');
+    }
+    var ballsAfter = total * 6 - s2.legalBalls;
+    var snap = inn2.revisedTarget || null;
+    var useMethod = snap ? snap.method : RevisedTarget.methodOf(method);
+    var resources = snap
+      ? { resource1: snap.team1Resource, resource2: snap.resource2 }
+      : RevisedTarget.unrevisedResources({ team1: ctx.team1, fullBalls: ctx.fullBalls,
+          maxWickets: ctx.maxWickets, method: useMethod });
+    var calc = RevisedTarget.midChase({ team1Runs: ctx.s1.runs,
+      resource1: resources.resource1, resource2Total: resources.resource2,
+      ballsRemainingBefore: s2.ballsRemaining, ballsRemainingAfter: ballsAfter,
+      wicketsLost: s2.wickets, ballsBowled: s2.legalBalls,
+      fullBalls: ctx.fullBalls, maxWickets: ctx.maxWickets, method: useMethod });
+    if (!calc.ok) throw new Error(calc.error);
+    var snap2 = RevisedTarget.snapshotMidChase(calc, snap, { team1Runs: ctx.s1.runs,
+      resource1: resources.resource1, resource2Total: resources.resource2,
+      ballsBowled: s2.legalBalls, wicketsLost: s2.wickets,
+      ballsRemainingBefore: s2.ballsRemaining, ballsRemainingAfter: ballsAfter,
+      fullBalls: ctx.fullBalls, maxWickets: ctx.maxWickets });
+    return { target: calc.target, oversLimit: calc.totalBalls / 6,
+      revisedTarget: snap2, at: new Date().toISOString(), calc: calc,
+      runsNow: s2.runs, wicketsNow: s2.wickets };
+  }
+  function rainMethodOptions(sel) {
+    return Object.keys(RevisedTarget.METHODS).map(function (k) {
+      var mm = RevisedTarget.METHODS[k];
+      return '<option value="' + k + '"' + (sel === k ? ' selected' : '') + '>' + esc(mm.label) + '</option>';
+    }).join('');
+  }
+  function rainPreviewHTML(calc, extra) {
+    if (!calc) return '';
+    if (!calc.ok) return '<p class="small" style="color:var(--danger)">' + esc(calc.error) + '</p>';
+    var html = '<p class="small"><strong>Revised target: ' + calc.target + '</strong> (par ' + calc.par + ') · ' +
+      'Resource: Team 1 ' + RevisedTarget.fmtPct(calc.resource1 != null ? calc.resource1 : calc.resource2) +
+      (calc.resource1 != null ? ' vs Team 2 ' + RevisedTarget.fmtPct(calc.resource2) : '') +
+      (calc.resourceLost != null ? ' · resource lost ' + RevisedTarget.fmtPct(calc.resourceLost) : '') + '</p>';
+    (calc.warnings || []).forEach(function (w) { html += '<p class="small muted">⚠ ' + esc(w) + '</p>'; });
+    if (extra) html += extra;
+    return html;
+  }
+
+  function wireRain(app, t, m, refreshAfterSave) {
+    var btn = $('#btn-rain', app);
+    if (!btn) return;
+    btn.onclick = function () {
+      if (!can('match.score', { match: m, tournament: t })) return toast('Not allowed.', 'error');
+      var sc0 = Storage.loadScore(m.id);
+      var inn2 = sc0 && sc0.innings[1];
+      if (!inn2) return toast('Innings 2 has not started yet.', 'error');
+      var s2 = Scoring.summary(replayInnings(t, m, inn2));
+      var snap = inn2.revisedTarget || null;
+      var method = snap ? snap.method : 'resource';
+      openModal('<h3>🌧 Rain — revise target</h3>' +
+        '<p class="small">' + esc(teamName(t, inn2.battingTeamId)) + ' are ' + s2.runs + '/' + s2.wickets +
+        ' (' + s2.overs + ' ov), chasing ' + s2.target + '. ' +
+        'Balls remaining now: ' + s2.ballsRemaining + '.</p>' +
+        '<label for="rain-m-method">Method</label><select id="rain-m-method"' + (snap ? ' disabled' : '') + '>' +
+        rainMethodOptions(method) + '</select>' +
+        (snap ? '<p class="small muted">The method is locked to the first revision (' + esc(RevisedTarget.methodLabel(snap.method)) + ') so resource figures stay consistent.</p>' : '') +
+        '<p class="small muted" id="rain-m-blurb"></p>' +
+        '<label for="rain-m-total">Innings 2 will be (total overs)</label>' +
+        '<input type="number" id="rain-m-total" min="0" step="1" value="' + (s2.oversQuota != null ? Math.floor(s2.oversQuota) : '') + '">' +
+        '<div id="rain-m-preview"></div>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:1rem">' +
+        '<button class="btn" type="button" id="rain-m-cancel">Cancel</button>' +
+        '<button class="btn btn-primary" type="button" id="rain-m-apply">Apply revised target</button></div>');
+      function preview() {
+        var total = Number($('#rain-m-total').value);
+        var meth = $('#rain-m-method').value;
+        $('#rain-m-blurb').textContent = RevisedTarget.METHODS[RevisedTarget.methodOf(meth)].blurb;
+        var box = $('#rain-m-preview');
+        try {
+          var rev = buildRainRevision(t, m, Storage.loadScore(m.id), meth, total);
+          var extra = '<p class="small">Par score now: <strong>' + rev.calc.parNow + '</strong> — ' +
+            esc(teamName(t, inn2.battingTeamId)) + ' are ' +
+            (rev.runsNow > rev.calc.parNow ? 'ahead by ' + (rev.runsNow - rev.calc.parNow)
+              : (rev.runsNow === rev.calc.parNow ? 'level' : 'behind by ' + (rev.calc.parNow - rev.runsNow))) +
+            ' if no more play is possible.</p>';
+          if (rev.runsNow >= rev.calc.target) {
+            extra += '<p class="small"><strong>Already past the new target</strong> — applying ends the innings now as a win.</p>';
+          } else if (total * 6 - s2.legalBalls <= 0) {
+            extra += '<p class="small"><strong>No balls remain</strong> — applying ends the innings now; the result follows the par score.</p>';
+          }
+          box.innerHTML = rainPreviewHTML(rev.calc, extra);
+        } catch (e) {
+          box.innerHTML = rainPreviewHTML({ ok: false, error: e.message });
+        }
+      }
+      $('#rain-m-total').oninput = preview;
+      $('#rain-m-method').onchange = preview;
+      preview();
+      $('#rain-m-cancel').onclick = closeModal;
+      $('#rain-m-apply').onclick = async function () {
+        var total = Number($('#rain-m-total').value);
+        var meth = $('#rain-m-method').value;
+        var res = await Storage.applyTargetRevision(m.id, function (sc) {
+          return buildRainRevision(t, m, sc, meth, total);
+        }, user().id);
+        if (!res.ok) {
+          toast(res.error || 'Could not apply the revised target — refreshed.', 'error');
+          closeModal(); refreshAfterSave(); return;
+        }
+        closeModal();
+        Storage.logActivity(user().id, 'match.revision', matchTitle(t, m) + ' · revised target ' + res.target);
+        toast('Revised target applied: ' + res.target + '.');
+        refreshAfterSave();
+      };
+    };
+  }
+
   function inningsBreakHTML(t, m, score, state1) {
     var s1 = Scoring.summary(state1);
     var batTeam = score.innings[0].bowlingTeamId, bowlTeam = score.innings[0].battingTeamId;
@@ -3594,8 +3784,19 @@
         return '<option value="' + pid + '"' + (sel === pid ? ' selected' : '') + '>' + esc(playerName(t, pid)) + (role ? ' (' + esc(role) + ')' : '') + '</option>';
       }).join('');
     }
+    var rainCtx = (typeof RevisedTarget !== 'undefined') ? rainContext(t, m, score) : null;
+    var rainSection = '';
+    if (rainCtx) {
+      var endedEarly = score.innings[0].endedManually && !s1.allOut && s1.legalBalls < rainCtx.team1.quotaBalls;
+      rainSection = '<div class="rain-box"><label class="row" style="gap:.5rem"><input type="checkbox" id="rain-enabled"> <strong>🌧 Rain-shortened chase — revise the target</strong></label>' +
+        (endedEarly ? '<p class="small muted">Innings 1 ended early with wickets in hand, so the calculator credits Team 1 only with the resource they used — the target may rise above ' + (s1.runs + 1) + '.</p>' : '') +
+        '<div id="rain-fields" style="display:none"><div class="form-grid">' +
+        '<div><label for="rain-method">Method</label><select id="rain-method">' + rainMethodOptions('resource') + '</select></div>' +
+        '<div><label for="rain-overs">Chase overs (of ' + rainCtx.fullOvers + ')</label><input type="number" id="rain-overs" min="1" max="' + rainCtx.fullOvers + '" step="1" value="' + rainCtx.fullOvers + '"></div></div>' +
+        '<p class="small muted" id="rain-blurb"></p><div id="rain-preview"></div></div></div>';
+    }
     return '<div class="card"><h2>Innings break</h2><p><strong>' + esc(teamName(t, bowlTeam)) + '</strong> scored ' +
-      s1.runs + '/' + s1.wickets + ' (' + s1.overs + ' ov). <strong>' + esc(teamName(t, batTeam)) + '</strong> need ' + (s1.runs + 1) + ' to win.</p>' +
+      s1.runs + '/' + s1.wickets + ' (' + s1.overs + ' ov). <strong>' + esc(teamName(t, batTeam)) + '</strong> need ' + (s1.runs + 1) + ' to win.</p>' + rainSection +
       '<h3>' + esc(teamName(t, batTeam)) + ' batting order</h3>' +
       order.map(function (pid, i) {
         return '<div class="row"><span class="badge">' + (i + 1) + '</span><span style="flex:1">' + esc(playerName(t, pid)) + '</span>' +
@@ -3617,6 +3818,35 @@
         order.splice(i, 1); order.splice(j, 0, pid); render();
       };
     });
+    // Rain revised-target preview (FR-SCO-30): recomputes from the
+    // stored innings 1 whenever the scorer changes method/overs.
+    var rainEnabled = $('#rain-enabled', app);
+    function rainCalcNow() {
+      var sc = Storage.loadScore(m.id);
+      var ctx = sc ? rainContext(t, m, sc) : null;
+      if (!ctx) return null;
+      var overs = Number(($('#rain-overs', app) || {}).value);
+      return RevisedTarget.preChase({ team1Runs: ctx.s1.runs, team1: ctx.team1,
+        chaseBalls: Math.round(overs) * 6, fullBalls: ctx.fullBalls,
+        maxWickets: ctx.maxWickets, method: ($('#rain-method', app) || {}).value });
+    }
+    function refreshRainPreview() {
+      var fields = $('#rain-fields', app);
+      if (!fields || !rainEnabled) return;
+      fields.style.display = rainEnabled.checked ? '' : 'none';
+      if (!rainEnabled.checked) return;
+      var method = ($('#rain-method', app) || {}).value || 'resource';
+      var blurb = $('#rain-blurb', app);
+      if (blurb) blurb.textContent = RevisedTarget.METHODS[RevisedTarget.methodOf(method)].blurb;
+      var prev = $('#rain-preview', app);
+      if (prev) prev.innerHTML = rainPreviewHTML(rainCalcNow());
+    }
+    if (rainEnabled) {
+      rainEnabled.onchange = refreshRainPreview;
+      var rm = $('#rain-method', app), ro = $('#rain-overs', app);
+      if (rm) rm.onchange = refreshRainPreview;
+      if (ro) ro.oninput = refreshRainPreview;
+    }
     // The break's Undo button (id btn-undo) is wired by viewScoring's
     // shared undo handler — Storage.undoLastBall reopens innings 1.
     var form = $('#inn2-form');
@@ -3625,15 +3855,43 @@
       if (!can('match.setup', { match: m, tournament: t })) return toast('Not allowed.', 'error');
       var striker = $('#inn2-striker').value, nonStriker = $('#inn2-nonstriker').value, bowler = $('#inn2-bowler').value;
       if (striker === nonStriker) return toast('Opening batters must differ.', 'error');
+      var rainOn = !!($('#rain-enabled', app) && $('#rain-enabled', app).checked);
+      var rainMethod = ($('#rain-method', app) || {}).value || 'resource';
+      var rainOvers = Number(($('#rain-overs', app) || {}).value);
+      if (rainOn) {
+        var chk = rainCalcNow();
+        if (!chk || !chk.ok) return toast((chk && chk.error) || 'Check the rain revision figures.', 'error');
+      }
       // buildMeta runs against the freshest score (server recompute on
       // conflict), so the target always matches innings 1 as stored.
       var res = await Storage.startInnings2(m.id, function (sc) {
         var s1 = Scoring.summary(replayInnings(t, m, sc.innings[0]));
         var batTeam = sc.innings[0].bowlingTeamId, bowlTeam = sc.innings[0].battingTeamId;
-        return { battingTeamId: batTeam, bowlingTeamId: bowlTeam,
+        var meta = { battingTeamId: batTeam, bowlingTeamId: bowlTeam,
           battingOrder: scoringSession.inn2Order.slice(), bowlingXI: (m.playingXI[bowlTeam] || []).slice(),
           openingStrikerId: striker, openingNonStrikerId: nonStriker, openingBowlerId: bowler,
           target: s1.runs + 1, balls: [] };
+        if (rainOn) {
+          var ctx = rainContext(t, m, sc);
+          if (!ctx) throw new Error('This match has no overs limit to revise.');
+          var calc = RevisedTarget.preChase({ team1Runs: s1.runs, team1: ctx.team1,
+            chaseBalls: Math.round(rainOvers) * 6, fullBalls: ctx.fullBalls,
+            maxWickets: ctx.maxWickets, method: rainMethod });
+          if (!calc.ok) throw new Error(calc.error);
+          // Only record a revision when it changes the chase (fewer
+          // overs, or a higher target because innings 1 ended early).
+          if (calc.chaseBalls < ctx.fullBalls || calc.target !== s1.runs + 1) {
+            var snap = RevisedTarget.snapshotPreChase(calc, { team1Runs: s1.runs,
+              fullBalls: ctx.fullBalls, maxWickets: ctx.maxWickets });
+            meta.target = calc.target;
+            meta.oversLimit = calc.chaseBalls / 6;
+            meta.revisedTarget = snap;
+            meta.revisedTargetBase = snap;
+            meta.originalTarget = calc.target;
+            meta.originalOversLimit = calc.chaseBalls / 6;
+          }
+        }
+        return meta;
       }, user().id);
       if (!res.ok) {
         toast(res.reason === 'already-started' ? 'Innings 2 already started by another scorer — refreshed.'

@@ -774,7 +774,7 @@
         return { newScore: op.newScore, newRedo: op.newRedo, newMatchStatus: op.newMatchStatus,
           ballsRemaining: op.ballsRemaining, inningsReopened: op.inningsReopened,
           matchResetToUpcoming: op.matchResetToUpcoming, currentInnings: op.currentInnings,
-          undoneSwap: op.undoneSwap };
+          undoneSwap: op.undoneSwap, undoneRevision: op.undoneRevision };
       }).then(function (res) {
         if (!res.ok || res.newMatchStatus !== 'upcoming') return res;
         var m = clone(cache.matches[matchId]);
@@ -827,6 +827,33 @@
         if (s.innings[s.currentInnings].endedManually) return { ok: false, reason: 'already-ended' };
         s.innings[s.currentInnings].endedManually = true;
         return { newScore: s, newRedo: [] };
+      });
+    },
+    // Rain revision (FR-SCO-30…32): buildRevision(freshScore) computes
+    // { target, oversLimit, revisedTarget, at } from the freshest
+    // score (it replays innings 1/2 and validates the chase state);
+    // it may throw a scorer-readable error. The revision is recorded
+    // as an event in the ball log via Storage.scoreOps, so undo/redo
+    // and server recompute treat it exactly like a swap event.
+    applyTargetRevision: function (matchId, buildRevision, userId) {
+      if (!isServer()) {
+        var sc = Storage.loadScore(matchId);
+        if (!sc) return resolved({ ok: false, reason: 'no-score' });
+        var revision;
+        try { revision = buildRevision(clone(sc)); } catch (e) { return resolved({ ok: false, error: e.message }); }
+        var op = Storage.scoreOps.applyTargetRevision(sc, Storage.loadRedo(matchId), revision);
+        if (!op.ok) return resolved(op);
+        Storage.saveRedo(matchId, op.newRedo);
+        Storage.saveScore(op.newScore, userId);
+        return resolved({ ok: true, target: op.target, revision: revision });
+      }
+      return scoreTransform(matchId, function (score, redo) {
+        if (!score || !score.innings || score.innings.length < 2) return { ok: false, reason: 'no-score' };
+        var revision;
+        try { revision = buildRevision(clone(score)); } catch (e) { return { ok: false, error: e.message }; }
+        var op = Storage.scoreOps.applyTargetRevision(score, redo, revision);
+        if (!op.ok) return op;
+        return { newScore: op.newScore, newRedo: op.newRedo, target: op.target, revision: revision };
       });
     },
     startMatch: function (m, scoreRecord, t) {
@@ -883,7 +910,8 @@
         var sc = Storage.loadScore(matchId);
         if (!sc) return resolved({ ok: false, reason: 'no-score' });
         if (sc.innings.length >= 2) return resolved({ ok: false, reason: 'already-started' });
-        var meta = buildMeta(sc);
+        var meta;
+        try { meta = buildMeta(sc); } catch (e) { return resolved({ ok: false, error: e.message }); }
         sc.innings.push(meta);
         sc.currentInnings = 1;
         Storage.clearRedo(matchId);
@@ -893,7 +921,8 @@
       return scoreTransform(matchId, function (score) {
         if (!score || !score.innings || !score.innings.length) return { ok: false, reason: 'no-score' };
         if (score.innings.length >= 2) return { ok: false, reason: 'already-started' };
-        var meta = buildMeta(clone(score));
+        var meta;
+        try { meta = buildMeta(clone(score)); } catch (e) { return { ok: false, error: e.message }; }
         var s = clone(score);
         s.innings.push(meta);
         s.currentInnings = 1;

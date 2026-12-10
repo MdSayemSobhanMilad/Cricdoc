@@ -103,7 +103,11 @@
     var settings = (state && state.settings) || {};
     var fourVal = settings.boundaryFourRuns == null ? 4 : settings.boundaryFourRuns;
     var sixVal = settings.boundarySixRuns == null ? 6 : settings.boundarySixRuns;
-    var target = state ? state.target : null;
+    // Start from the pre-revision target/limit (config carries them);
+    // rain revision events switch both at the recorded point, so
+    // over-end chase lines before a revision keep the old target.
+    var target = state && state.config && state.config.target !== undefined
+      ? state.config.target : (state ? state.target : null);
     var oversLimit = state && state.config && state.config.oversLimit != null
       ? state.config.oversLimit : settings.oversPerInnings;
 
@@ -133,6 +137,17 @@
 
     ((state && state.balls) || []).forEach(function (b) {
       if (!b || b.type === 'swap') return;
+      if (b.type === 'revision') {
+        target = b.target; oversLimit = b.oversLimit;
+        var snap = b.revisedTarget || {};
+        entries.push({ type: 'revision', overNumber: Math.floor(legalBefore / 6) + 1,
+          text: '🌧 Rain revision — target now ' + b.target + ' in ' +
+            (snap.revisedOvers != null ? snap.revisedOvers : b.oversLimit) + ' overs' +
+            (snap.par != null ? ' (par ' + snap.par + ')' : '') + '. ' +
+            teamName + ' are ' + teamRuns + '/' + wickets + ' (' + oversString(legalBefore) + ' ov).',
+          scoreAfter: { runs: teamRuns, wickets: wickets, overs: oversString(legalBefore) } });
+        return;
+      }
       var computed = b.computed || {};
       // Fallbacks mirror scoring.js run accounting, so even a raw
       // (non-replayed) ball list still commentates sensibly.
@@ -329,7 +344,8 @@
 
   function entryClass(e) {
     var cls = '';
-    if (e.type === 'overEnd') cls = 'commentary-over-end';
+    if (e.type === 'revision') cls = 'commentary-revision';
+    else if (e.type === 'overEnd') cls = 'commentary-over-end';
     else if (e.type === 'inningsEnd') cls = 'commentary-innings-end';
     else if (e.isWicket) cls = 'commentary-wicket';
     else if (e.isSix) cls = 'commentary-six';
@@ -338,7 +354,7 @@
     return cls;
   }
   function entryRowHTML(e) {
-    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End');
+    var label = e.type === 'ball' ? e.ballLabel : (e.type === 'revision' ? '🌧' : (e.type === 'overEnd' ? 'Over ' + e.overNumber : 'End'));
     var score = e.scoreAfter ? e.scoreAfter.runs + '/' + e.scoreAfter.wickets : '';
     // The row already carries the ball label as a chip, so drop the
     // "0.1 — " prefix from the visible text (entry.text keeps it

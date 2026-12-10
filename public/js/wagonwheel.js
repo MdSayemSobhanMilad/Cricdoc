@@ -104,14 +104,14 @@
   function facedBatters(state) {
     var seen = {}, out = [];
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap' || !b.strikerId) return;
+      if (!b || b.type === 'swap' || b.type === 'revision' || !b.strikerId) return;
       if (b.extraType === 'wide') return;
       if (!seen[b.strikerId]) { seen[b.strikerId] = true; out.push(b.strikerId); }
     });
     return out;
   }
   function ballsBowled(state) {
-    return ((state && state.balls) || []).filter(function (b) { return b && b.type !== 'swap'; }).length;
+    return ((state && state.balls) || []).filter(function (b) { return b && b.type !== 'swap' && b.type !== 'revision'; }).length;
   }
 
   /*

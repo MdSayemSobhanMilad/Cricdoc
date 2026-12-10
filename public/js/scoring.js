@@ -34,6 +34,16 @@
  * stats — it only changes who faces the next ball. Keeping it in the
  * event log makes replay, undo, and redo exact.
  *
+ * Rain target revisions (FR-SCO-30…32) are also NON-BALL events:
+ * { type:'revision', at:ISO, target, oversLimit, revisedTarget }.
+ * Replay applies a revision at the exact point it was recorded, so
+ * balls bowled under the old target are never re-judged against the
+ * new one; if the chasing side has already passed the revised
+ * target (or no balls remain), the innings ends at the revision.
+ * The innings meta mirrors the latest target/oversLimit and keeps
+ * originalTarget/originalOversLimit so replay starts from the
+ * pre-revision values. Legacy innings have none of these fields.
+ *
  * Run accounting:
  *   normal:    total = batRuns; batter += batRuns; bowler += batRuns
  *   wide:      total = widePenalty + extraRuns; bowler += total; batter += 0; not a legal ball, not a ball faced
@@ -322,6 +332,44 @@
     return { ok: true, state: state, computed: ev.computed };
   }
 
+  function isRevisionEvent(ev) { return !!ev && ev.type === 'revision'; }
+
+  // A revision is only meaningful on a live chase innings: not after
+  // the innings ends, and it must carry a positive integer target
+  // and a positive overs limit.
+  function validateRevision(state, ev) {
+    if (state.inningsEnded) return { ok: false, error: 'Innings has ended.' };
+    if (!ev || ev.target == null || !isFinite(Number(ev.target)) || Number(ev.target) < 1) {
+      return { ok: false, error: 'A revised target of at least 1 is required.' };
+    }
+    if (ev.oversLimit == null || !isFinite(Number(ev.oversLimit)) || Number(ev.oversLimit) <= 0) {
+      return { ok: false, error: 'A revised overs limit is required.' };
+    }
+    return { ok: true };
+  }
+
+  // Apply a rain revision: the chase continues (or ends) under the
+  // new target and overs limit from this point in the event log.
+  function applyRevision(state, rawEvent) {
+    var v = validateRevision(state, rawEvent);
+    if (!v.ok) return { ok: false, error: v.error, state: state };
+    state.target = Number(rawEvent.target);
+    state.config.oversLimit = Number(rawEvent.oversLimit);
+    state.config.revisedTarget = rawEvent.revisedTarget || null;
+    var ev = { type: 'revision', at: rawEvent.at || null,
+      target: state.target, oversLimit: state.config.oversLimit,
+      revisedTarget: rawEvent.revisedTarget || null,
+      computed: { totalRuns: 0, isLegal: false, wasFreeHit: false, penalty: 0, description: '🌧' } };
+    state.balls.push(ev);
+    if (state.totalRuns >= state.target) {
+      state.inningsEnded = true; state.endReason = 'target';
+    } else if (state.legalBalls >= state.config.oversLimit * 6) {
+      state.inningsEnded = true; state.endReason = 'overs';
+    }
+    if (state.inningsEnded) { state.pendingBatterEnd = null; state.pendingBowler = false; }
+    return { ok: true, state: state, computed: ev.computed };
+  }
+
   function applyBall(state, rawBall) {
     var ball = clone(rawBall);
     ball.batRuns = ball.batRuns || 0; ball.extraRuns = ball.extraRuns || 0;
@@ -489,7 +537,7 @@
     var state = createState(config);
     var errors = [];
     (balls || []).forEach(function (b, i) {
-      var r = isSwapEvent(b) ? applySwap(state, b) : applyBall(state, b);
+      var r = isSwapEvent(b) ? applySwap(state, b) : (isRevisionEvent(b) ? applyRevision(state, b) : applyBall(state, b));
       if (!r.ok) errors.push({ index: i, error: r.error });
     });
     state.replayErrors = errors;
@@ -570,7 +618,8 @@
       allOut: state.wickets >= maxW, maxWickets: maxW,
       oversQuota: (oversLimit == null ? null : oversLimit),
       crr: crr, rrr: rrr, runsNeeded: runsNeeded, ballsRemaining: ballsRemaining,
-      target: state.target, inningsEnded: state.inningsEnded, endReason: state.endReason,
+      target: state.target, revisedTarget: state.config.revisedTarget || null,
+      inningsEnded: state.inningsEnded, endReason: state.endReason,
       partnership: clone(state.partnership), extras: clone(state.extras),
       fallOfWickets: clone(state.fallOfWickets), lastFiveOversRuns: lastFiveOversRuns(state),
       freeHitNext: state.freeHitNext };
@@ -585,21 +634,33 @@
     if (!inn2) return { type: 'nr', winnerTeamId: null, marginType: null, margin: null,
       text: 'No result' };
     var maxW = meta.maxWickets;
-    if (inn2.runs > inn1.runs) {
+    // Rain revisions (FR-SCO-31): when meta.target is set the chase is
+    // judged against it — par (target - 1) ties, and Team 1's winning
+    // margin is measured from par, not from their raw total. Without
+    // a revision target = inn1.runs + 1, which reduces to the classic
+    // comparison exactly.
+    var target = (meta.target != null) ? meta.target : inn1.runs + 1;
+    var par = target - 1;
+    var suffix = meta.revised ? ' (revised target)' : '';
+    if (inn2.runs >= target) {
       var wktsInHand = maxW - inn2.wickets;
       var ballsLeft = (inn2.oversQuota != null) ? (inn2.oversQuota * 6 - inn2.legalBalls) : null;
       return { type: 'win', winnerTeamId: meta.team2Id, loserTeamId: meta.team1Id,
         marginType: 'wickets', margin: wktsInHand, ballsRemaining: ballsLeft,
+        target: target, par: par, revisedTarget: !!meta.revised,
         text: meta.team2Name + ' won by ' + wktsInHand + ' wicket' + (wktsInHand === 1 ? '' : 's') +
-          (ballsLeft != null ? ' (' + ballsLeft + ' balls remaining)' : '') };
+          (ballsLeft != null ? ' (' + ballsLeft + ' balls remaining)' : '') + suffix };
     }
-    if (inn2.runs < inn1.runs) {
-      var diff = inn1.runs - inn2.runs;
+    if (inn2.runs < par) {
+      var diff = par - inn2.runs;
       return { type: 'win', winnerTeamId: meta.team1Id, loserTeamId: meta.team2Id,
-        marginType: 'runs', margin: diff,
-        text: meta.team1Name + ' won by ' + diff + ' run' + (diff === 1 ? '' : 's') };
+        marginType: 'runs', margin: diff, target: target, par: par,
+        revisedTarget: !!meta.revised,
+        text: meta.team1Name + ' won by ' + diff + ' run' + (diff === 1 ? '' : 's') + suffix };
     }
-    return { type: 'tie', winnerTeamId: null, marginType: null, margin: 0, text: 'Match tied' };
+    return { type: 'tie', winnerTeamId: null, marginType: null, margin: 0,
+      target: target, par: par, revisedTarget: !!meta.revised,
+      text: 'Match tied' + suffix };
   }
 
   /* ---------------- Super over (tied-match decider) ----------------
@@ -628,9 +689,20 @@
       battingOrder: innMeta.battingOrder, bowlingXI: innMeta.bowlingXI,
       openingStrikerId: innMeta.openingStrikerId, openingNonStrikerId: innMeta.openingNonStrikerId,
       openingBowlerId: innMeta.openingBowlerId,
-      settings: settings || {}, target: innMeta.target == null ? null : innMeta.target,
+      settings: settings || {},
+      // Rain revisions: replay starts from the pre-revision target and
+      // overs limit; revision events in the ball log switch them at
+      // the recorded point. revisedTarget starts as the innings-break
+      // snapshot (or null) and is replaced by each revision event.
+      target: innMeta.originalTarget != null ? innMeta.originalTarget
+        : (innMeta.target == null ? null : innMeta.target),
       maxWickets: innMeta.maxWickets == null ? null : innMeta.maxWickets,
-      oversLimit: innMeta.oversLimit == null ? null : innMeta.oversLimit,
+      oversLimit: Object.prototype.hasOwnProperty.call(innMeta, 'originalOversLimit')
+        ? innMeta.originalOversLimit
+        : (innMeta.oversLimit == null ? null : innMeta.oversLimit),
+      revisedTarget: Object.prototype.hasOwnProperty.call(innMeta, 'revisedTargetBase')
+        ? innMeta.revisedTargetBase
+        : (innMeta.revisedTarget || null),
       playerNames: playerNames || {}
     };
   }
@@ -718,6 +790,7 @@
 
   var api = { createState: createState, applyBall: applyBall, replay: replay,
     applySwap: applySwap, validateSwap: validateSwap, isSwapEvent: isSwapEvent,
+    applyRevision: applyRevision, validateRevision: validateRevision, isRevisionEvent: isRevisionEvent,
     validateBall: validateBall, setIncomingBatter: setIncomingBatter, setBowler: setBowler,
     getAvailableBatters: getAvailableBatters, getEligibleBowlers: getEligibleBowlers,
     battingCard: battingCard, bowlingCard: bowlingCard, summary: summary,

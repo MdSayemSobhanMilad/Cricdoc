@@ -47,7 +47,7 @@
     return ScoringRef ? ScoringRef.batterRunsOf(b) : (b.batRuns || 0);
   }
   function ballZone(b) {
-    if (!b || b.type === 'swap') return null;
+    if (!b || b.type === 'swap' || b.type === 'revision') return null;
     var z = b.shotDirection || (b.computed && b.computed.shotDirection) || null;
     return isValidZone(z) ? z : null;
   }

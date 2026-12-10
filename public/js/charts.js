@@ -49,7 +49,7 @@
         cumulativeRuns: cumRuns, cumulativeWickets: cumWkts, cumulativeLegalBalls: cumLegal };
     }
     balls.forEach(function (b) {
-      if (!b || b.type === 'swap') return; // swap events are not balls bowled
+      if (!b || b.type === 'swap' || b.type === 'revision') return; // swap/revision events are not balls bowled
       ballsBowled++;
       if (!cur) cur = fresh(overs.length + 1);
       var c = b.computed || {};

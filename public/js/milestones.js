@@ -150,7 +150,7 @@
     }
 
     ((state && state.balls) || []).forEach(function (b) {
-      if (!b || b.type === 'swap') return;
+      if (!b || b.type === 'swap' || b.type === 'revision') return;
       ballIndex++;
       var total = totalRunsOf(b, settings);
       var batRuns = batterRunsOf(b);
@@ -274,7 +274,7 @@
     // Hat-trick ball: the bowler of the last legal ball is on two
     // in a row. (The streak is per bowler, so this also fires when
     // his next over is about to start.)
-    var balls = (state.balls || []).filter(function (b) { return b && b.type !== 'swap'; });
+    var balls = (state.balls || []).filter(function (b) { return b && b.type !== 'swap' && b.type !== 'revision'; });
     var lastLegal = null;
     for (var i = balls.length - 1; i >= 0; i--) {
       if (isLegalOf(balls[i])) { lastLegal = balls[i]; break; }
