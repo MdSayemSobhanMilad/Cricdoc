@@ -476,6 +476,7 @@
     var activeKey = seg.length === 0 ? 'home'
       : (seg[0] === 'tournaments' || seg[0] === 'tournament') ? 'tournaments'
       : (seg[0] === 'players' || seg[0] === 'player') ? 'players'
+      : seg[0] === 'headtohead' ? 'headtohead'
       : seg[0] === 'dashboard' ? 'dashboard'
       : seg[0] === 'admin' ? 'admin-' + (seg[1] || '')
       : '';
@@ -484,7 +485,7 @@
       return '<a href="' + href + '"' + (on ? ' class="nav-active" aria-current="page"' : '') + '>' + label + '</a>';
     }
     var html = navLink('#/', 'Home', 'home') + navLink('#/tournaments', 'Tournaments', 'tournaments') +
-      navLink('#/players', 'Players', 'players');
+      navLink('#/players', 'Players', 'players') + navLink('#/headtohead', 'Head-to-Head', 'headtohead');
     if (u) {
       html += navLink('#/dashboard', 'Dashboard', 'dashboard');
       if (can('tournament.create')) html += navLink('#/tournament/new', '+ Tournament', 'tournaments');
@@ -551,6 +552,8 @@
       if (seg[0] === 'tournaments') return viewTournaments(app);
       if (seg[0] === 'players') return viewPlayers(app);
       if (seg[0] === 'player' && seg[1]) { var pkey = seg[1]; try { pkey = decodeURIComponent(seg[1]); } catch (e) { /* keep raw key */ } return viewPlayer(app, pkey); }
+      if (seg[0] === 'headtohead' && seg[1] && seg[2]) { var hkA = seg[1], hkB = seg[2]; try { hkA = decodeURIComponent(seg[1]); hkB = decodeURIComponent(seg[2]); } catch (e) { /* keep raw keys */ } return viewHeadToHeadPair(app, hkA, hkB); }
+      if (seg[0] === 'headtohead') return viewHeadToHead(app);
       if (seg[0] === 'tournament' && seg[1] === 'new') return viewTournamentForm(app, null);
       if (seg[0] === 'tournament' && seg[2] === 'edit') return viewTournamentForm(app, seg[1]);
       if (seg[0] === 'tournament' && seg[1]) return viewTournament(app, seg[1], route.query.tab || 'overview');
@@ -1069,6 +1072,302 @@
     app.innerHTML = html;
   }
 
+  /* ---------- Head-to-head (team rivalries) ---------- */
+  // Returns the computed rivalries, or null after scheduling a
+  // re-render once missing scorecards have loaded (server mode).
+  // Completed scores feed the records; live scores show the current
+  // meeting's score, so both are preloaded.
+  function loadHeadToHead(app) {
+    var sources = careerSources();
+    var missing = [];
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) {
+        if ((m.status === 'completed' || m.status === 'live') && !Storage.scoreLoaded(m.id)) missing.push(m.id);
+      });
+    });
+    if (missing.length) {
+      app.innerHTML = '<div class="empty">Loading head-to-head records…</div>';
+      var tok = renderToken;
+      Storage.ensureScores(missing).then(function () { if (tok === renderToken) render(); });
+      return null;
+    }
+    var scores = {};
+    sources.forEach(function (src) {
+      src.matches.forEach(function (m) { var sc = Storage.loadScore(m.id); if (sc) scores[m.id] = sc; });
+    });
+    return HeadToHead.computeHeadToHead(sources, scores, { globalSettings: Storage.loadSettings() });
+  }
+  function h2hHref(keyA, keyB) {
+    return '#/headtohead/' + encodeURIComponent(keyA) + '/' + encodeURIComponent(keyB);
+  }
+  // Head-to-head link for a match's two teams, or null when either
+  // team is not a known team record (orphan data has no stable key).
+  function headToHeadHref(t, m) {
+    if (!m.teamAId || !m.teamBId) return null;
+    var knownA = (t.teams || []).some(function (x) { return x.id === m.teamAId; });
+    var knownB = (t.teams || []).some(function (x) { return x.id === m.teamBId; });
+    if (!knownA || !knownB) return null;
+    var ka = HeadToHead.keyForTeamName(teamName(t, m.teamAId));
+    var kb = HeadToHead.keyForTeamName(teamName(t, m.teamBId));
+    if (!ka || !kb || ka === kb) return null;
+    return h2hHref(ka, kb);
+  }
+  function h2hAvatar(name, large) {
+    return '<span class="team-avatar' + (large ? ' team-avatar-lg' : '') + '" aria-hidden="true">' +
+      esc(Hub.teamInitials(name)) + '</span>';
+  }
+  function h2hScoreText(meeting, key, name) {
+    var s = meeting.scores[key];
+    return s ? esc(name) + ' ' + s.runs + '/' + s.wickets + ' (' + s.overs + ' ov)' : null;
+  }
+  function h2hMeetingScores(meeting, keyA, nameA, keyB, nameB) {
+    var parts = [h2hScoreText(meeting, keyA, nameA), h2hScoreText(meeting, keyB, nameB)]
+      .filter(function (x) { return x; });
+    return parts.length ? parts.join(' · ') : '—';
+  }
+
+  function viewHeadToHead(app) {
+    var h2h = loadHeadToHead(app);
+    if (!h2h) return;
+    var html = '<h1>Head-to-Head</h1><p class="muted">Team rivalries across every tournament you can view: ' +
+      'past meetings, who leads, and the players who shine in the fixture. ' + esc(HeadToHead.IDENTITY_NOTE) + '</p>';
+    if (h2h.teamCount < 2) {
+      app.innerHTML = html + '<div class="empty"><h3>No rivalries yet</h3>' +
+        '<p>Head-to-head records appear once at least two teams exist. Create a tournament with two teams and score their first match.</p></div>';
+      return;
+    }
+    var topPair = h2h.pairs[0] || null;
+    function teamOptions(selectedKey) {
+      return h2h.teams.map(function (t) {
+        return '<option value="' + esc(t.key) + '"' + (t.key === selectedKey ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+      }).join('');
+    }
+    html += '<div class="card no-print"><h3>Compare two teams</h3>' +
+      '<div class="h2h-picker">' +
+      '<select id="h2h-team-a" aria-label="First team">' + teamOptions(topPair ? topPair.aKey : h2h.teams[0].key) + '</select>' +
+      '<span class="h2h-vs-label">vs</span>' +
+      '<select id="h2h-team-b" aria-label="Second team">' + teamOptions(topPair ? topPair.bKey : h2h.teams[1].key) + '</select>' +
+      '<button class="btn btn-primary" id="h2h-go" type="button">View head-to-head</button></div>' +
+      '<p class="small muted">Any two teams work — even if they have never met, you will see both records side by side.</p></div>';
+
+    html += '<div class="card"><h3>⚔ Rivalries</h3>';
+    if (!h2h.pairs.length) {
+      html += '<div class="empty">No fixtures between any two teams yet. Add a match and the rivalry starts here.</div>';
+    } else {
+      html += '<div class="table-wrap"><table><thead><tr><th>Matchup</th><th class="num">Played</th><th>Record</th><th>Last meeting</th><th>Next</th></tr></thead><tbody>' +
+        h2h.pairs.map(function (p) {
+          var last = p.lastMeeting
+            ? fmtDate(p.lastMeeting.date) + '<div class="small muted">' + esc(p.lastMeeting.resultText || '') + '</div>'
+            : '—';
+          var next = p.liveMeeting
+            ? '<span class="badge badge-live">● LIVE</span> <a href="#/match/' + p.liveMeeting.matchId + '">Watch</a>'
+            : (p.nextMeeting ? fmtDate(p.nextMeeting.date) : '—');
+          return '<tr><td>' + h2hAvatar(p.aName) + ' <a href="' + h2hHref(p.aKey, p.bKey) + '"><strong>' +
+            esc(p.aName) + ' vs ' + esc(p.bName) + '</strong></a></td>' +
+            '<td class="num">' + p.played + '</td><td>' + esc(p.summary) + '</td>' +
+            '<td>' + last + '</td><td>' + next + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    html += '</div>';
+
+    html += '<div class="card"><h3>Teams</h3><div class="table-wrap"><table><thead><tr><th>Team</th><th>Tournaments</th>' +
+      '<th class="num">P</th><th class="num">W</th><th class="num">L</th><th class="num">T</th><th class="num">NR</th><th class="num">Win %</th></tr></thead><tbody>' +
+      h2h.teams.map(function (t) {
+        var r = t.record;
+        return '<tr><td>' + h2hAvatar(t.name) + ' <strong>' + esc(t.name) + '</strong>' +
+          (t.nameVariants.length > 1 ? '<div class="small muted">also: ' + esc(t.nameVariants.join(', ')) + '</div>' : '') + '</td>' +
+          '<td>' + esc(t.tournaments.join(', ')) + '</td>' +
+          '<td class="num">' + r.P + '</td><td class="num"><strong>' + r.W + '</strong></td><td class="num">' + r.L + '</td>' +
+          '<td class="num">' + r.T + '</td><td class="num">' + r.NR + '</td>' +
+          '<td class="num">' + (r.P ? Math.round(r.W * 100 / r.P) + '%' : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="small muted">' + h2h.completedMatches + ' completed matches across ' + h2h.teamCount +
+      ' teams. Wins count completed matches only; a super-over decider counts as a win, super-over runs never count.</p></div>';
+    app.innerHTML = html;
+    $('#h2h-go').onclick = function () {
+      var ka = $('#h2h-team-a').value, kb = $('#h2h-team-b').value;
+      if (ka === kb) { toast('Pick two different teams.', 'error'); return; }
+      navigate(h2hHref(ka, kb));
+    };
+  }
+
+  function viewHeadToHeadPair(app, keyA, keyB) {
+    var h2h = loadHeadToHead(app);
+    if (!h2h) return;
+    var teamA = HeadToHead.findTeam(h2h.teams, keyA);
+    var teamB = HeadToHead.findTeam(h2h.teams, keyB);
+    if (!teamA || !teamB || keyA === keyB) {
+      app.innerHTML = '<div class="empty"><h2>Head-to-head not found</h2>' +
+        '<p>Pick two different teams from the tournaments you can view.</p>' +
+        '<p><a href="#/headtohead">All rivalries</a></p></div>';
+      return;
+    }
+    var pair = HeadToHead.findPair(h2h.pairs, keyA, keyB);
+    var nameA = teamA.name, nameB = teamB.name;
+    var statsA = pair ? pair.stats[keyA] : null;
+    var statsB = pair ? pair.stats[keyB] : null;
+    var winsA = statsA ? statsA.wins : 0, winsB = statsB ? statsB.wins : 0;
+    var played = pair ? pair.played : 0;
+
+    var streakLine = '';
+    if (pair && pair.streak) {
+      var streakName = pair.streak.teamKey === keyA ? nameA : nameB;
+      streakLine = ' · 🔥 ' + esc(streakName) + ' won the last ' + pair.streak.count +
+        (pair.streak.count === 1 ? ' meeting' : ' meetings in a row');
+    } else if (pair && pair.lastMeeting && pair.lastMeeting.resultType !== 'win') {
+      streakLine = ' · Last meeting: ' + (pair.lastMeeting.resultType === 'tie' ? 'tied' : 'no result');
+    }
+    var html = '<p class="small"><a href="#/headtohead">← All rivalries</a></p>' +
+      '<div class="h2h-hero">' +
+      '<div class="h2h-team">' + h2hAvatar(nameA, true) + '<div class="h2h-team-name">' + esc(nameA) + '</div>' +
+      '<div class="h2h-team-sub">' + (statsA ? statsA.wins + ' won · ' + statsA.losses + ' lost' : 'No meetings yet') + '</div></div>' +
+      '<div class="h2h-center"><div class="h2h-record">' + winsA + ' – ' + winsB + '</div>' +
+      '<div class="h2h-summary">' + esc(pair ? pair.summary : 'These teams have not met yet') + '</div>' +
+      '<div class="h2h-sub">' + played + ' completed meeting' + (played === 1 ? '' : 's') + streakLine + '</div></div>' +
+      '<div class="h2h-team">' + h2hAvatar(nameB, true) + '<div class="h2h-team-name">' + esc(nameB) + '</div>' +
+      '<div class="h2h-team-sub">' + (statsB ? statsB.wins + ' won · ' + statsB.losses + ' lost' : 'No meetings yet') + '</div></div></div>';
+
+    if (!pair || (!pair.played && !pair.otherMeetings.length)) {
+      html += '<div class="empty"><h3>Never met</h3><p>' + esc(nameA) + ' and ' + esc(nameB) +
+        ' have no fixtures against each other in the tournaments you can view. Their first meeting will start this record.</p></div>';
+      html += '<div class="grid grid-2">' + [teamA, teamB].map(function (t) {
+        var r = t.record;
+        return '<div class="card"><h3>' + h2hAvatar(t.name) + ' ' + esc(t.name) + '</h3>' +
+          '<p>' + r.P + ' played · ' + r.W + ' won · ' + r.L + ' lost · ' + r.T + ' tied · ' + r.NR + ' no result</p>' +
+          '<p class="small muted">' + esc(t.tournaments.join(', ')) + '</p></div>';
+      }).join('') + '</div>';
+      app.innerHTML = html;
+      return;
+    }
+
+    // Win-share bar (decisive + drawn shares of completed meetings).
+    if (played) {
+      var drawn = pair.ties + pair.nrs;
+      var pct = function (n) { return Math.round(n * 1000 / played) / 10; };
+      html += '<div class="card"><h3>Who leads?</h3><div class="h2h-bar" role="img" aria-label="' + esc(pair.summary) + '">' +
+        '<span class="h2h-bar-a" style="width:' + pct(winsA) + '%"></span>' +
+        '<span class="h2h-bar-drawn" style="width:' + pct(drawn) + '%"></span>' +
+        '<span class="h2h-bar-b" style="width:' + pct(winsB) + '%"></span></div>' +
+        '<div class="h2h-legend"><span><span class="chart-swatch chart-series-1"></span> ' + esc(nameA) + ' ' + winsA + '</span>' +
+        (drawn ? '<span><span class="chart-swatch h2h-swatch-drawn"></span> Tied / no result ' + drawn + '</span>' : '') +
+        '<span><span class="chart-swatch chart-series-2"></span> ' + esc(nameB) + ' ' + winsB + '</span></div></div>';
+    }
+
+    function totalCell(total) {
+      if (!total) return '—';
+      return '<strong>' + total.runs + '/' + total.wickets + '</strong> (' + total.overs + ' ov)' +
+        '<div class="small muted"><a href="#/match/' + total.matchId + '">' + fmtDate(total.date) + '</a> · ' + esc(total.tournamentName) + '</div>';
+    }
+    function cmpRow(label, a, b) {
+      return '<tr><td class="num">' + a + '</td><th scope="row">' + label + '</th><td class="num">' + b + '</td></tr>';
+    }
+    html += '<div class="card"><h3>Team comparison</h3><div class="table-wrap"><table class="h2h-compare">' +
+      '<thead><tr><th class="num">' + esc(nameA) + '</th><th></th><th class="num">' + esc(nameB) + '</th></tr></thead><tbody>' +
+      cmpRow('Played', statsA.played, statsB.played) +
+      cmpRow('Won', '<strong>' + statsA.wins + '</strong>', '<strong>' + statsB.wins + '</strong>') +
+      cmpRow('Win %', statsA.winPct == null ? '—' : Math.round(statsA.winPct) + '%', statsB.winPct == null ? '—' : Math.round(statsB.winPct) + '%') +
+      cmpRow('Innings', statsA.innings, statsB.innings) +
+      cmpRow('Total runs', statsA.runs, statsB.runs) +
+      cmpRow('Average score', cnum(statsA.avgScore, 1), cnum(statsB.avgScore, 1)) +
+      cmpRow('Run rate', cnum(statsA.runRate), cnum(statsB.runRate)) +
+      cmpRow('Highest total', totalCell(statsA.highest), totalCell(statsB.highest)) +
+      cmpRow('Lowest total', totalCell(statsA.lowest), totalCell(statsB.lowest)) +
+      cmpRow('Wickets taken', statsA.wicketsTaken, statsB.wicketsTaken) +
+      cmpRow('Fours', statsA.fours, statsB.fours) +
+      cmpRow('Sixes', statsA.sixes, statsB.sixes) +
+      '</tbody></table></div>' +
+      '<p class="small muted">Tied: ' + pair.ties + ' · No result: ' + pair.nrs +
+      '. Highest/lowest count completed innings only; super-over runs never count.</p></div>';
+
+    if (pair.liveMeeting || pair.nextMeeting) {
+      html += '<div class="card"><h3>Coming up</h3>';
+      if (pair.liveMeeting) {
+        html += '<p><span class="badge badge-live">● LIVE</span> <a href="#/match/' + pair.liveMeeting.matchId + '"><strong>' +
+          esc(nameA) + ' vs ' + esc(nameB) + '</strong></a> — ' +
+          h2hMeetingScores(pair.liveMeeting, keyA, nameA, keyB, nameB) +
+          ' <span class="small muted">(' + esc(pair.liveMeeting.tournamentName) + ')</span></p>';
+      }
+      if (pair.nextMeeting) {
+        html += '<p>Next meeting: <a href="#/match/' + pair.nextMeeting.matchId + '"><strong>' + fmtDate(pair.nextMeeting.date) +
+          '</strong></a> <span class="small muted">(' + esc(pair.nextMeeting.tournamentName) +
+          (pair.nextMeeting.label ? ' · ' + esc(pair.nextMeeting.label) : '') + ')</span></p>';
+      }
+      html += '</div>';
+    }
+
+    html += '<div class="card"><h3>Past meetings</h3>';
+    html += pair.meetings.length
+      ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Match</th><th>Scores</th><th>Result</th><th>MoM</th></tr></thead><tbody>' +
+        pair.meetings.map(function (mt) {
+          return '<tr><td>' + fmtDate(mt.date) + '</td>' +
+            '<td><a href="#/match/' + mt.matchId + '">' + esc(mt.tournamentName) + (mt.label ? ' · ' + esc(mt.label) : '') + '</a></td>' +
+            '<td>' + h2hMeetingScores(mt, keyA, nameA, keyB, nameB) + '</td>' +
+            '<td>' + (mt.winnerKey ? '<strong>' : '') + esc(mt.resultText || '—') + (mt.winnerKey ? '</strong>' : '') + '</td>' +
+            '<td>' + (mt.mom ? '<a href="#/player/' + encodeURIComponent(mt.mom.key) + '">' + esc(mt.mom.name) + '</a> <span class="small muted">(' + mt.mom.points + ' pts)</span>' : '—') + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No completed meetings yet — the record starts with their first result.</div>';
+    html += '</div>';
+
+    function perfLink(p) {
+      return '<a href="#/player/' + encodeURIComponent(p.key) + '">' + esc(p.name) + '</a>';
+    }
+    var bat = HeadToHead.battingLeaders(pair, 8);
+    var bowl = HeadToHead.bowlingLeaders(pair, 8);
+    var moms = HeadToHead.momLeaders(pair, 5);
+    html += '<div class="grid grid-2">' +
+      '<div class="card"><h3>🏏 Best batting in this fixture</h3>' +
+      (pair.bestBatting
+        ? '<p><strong>' + perfLink(pair.bestBatting) + '</strong> (' + esc(pair.bestBatting.teamName) + ') — <strong>' +
+          pair.bestBatting.runs + (pair.bestBatting.out ? '' : '*') + '</strong> off ' + pair.bestBatting.balls +
+          ' balls (' + pair.bestBatting.fours + '×4, ' + pair.bestBatting.sixes + '×6)</p>' +
+          '<p class="small muted"><a href="#/match/' + pair.bestBatting.matchId + '">' + fmtDate(pair.bestBatting.date) + '</a> · ' + esc(pair.bestBatting.tournamentName) + '</p>'
+        : '<p class="muted">No batting yet.</p>') + '</div>' +
+      '<div class="card"><h3>🎯 Best bowling in this fixture</h3>' +
+      (pair.bestBowling
+        ? '<p><strong>' + perfLink(pair.bestBowling) + '</strong> (' + esc(pair.bestBowling.teamName) + ') — <strong>' +
+          pair.bestBowling.wickets + '/' + pair.bestBowling.runs + '</strong> (' + pair.bestBowling.overs + ' ov)</p>' +
+          '<p class="small muted"><a href="#/match/' + pair.bestBowling.matchId + '">' + fmtDate(pair.bestBowling.date) + '</a> · ' + esc(pair.bestBowling.tournamentName) + '</p>'
+        : '<p class="muted">No bowling yet.</p>') + '</div></div>';
+
+    html += '<div class="card"><h3>Most runs in this fixture</h3>';
+    html += bat.length
+      ? '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">SR</th><th class="num">50s/100s</th></tr></thead><tbody>' +
+        bat.map(function (p) {
+          return '<tr><td>' + perfLink(p) + '</td><td>' + esc(p.teamName) + '</td>' +
+            '<td class="num">' + p.mat + '</td><td class="num">' + p.batInns + '</td>' +
+            '<td class="num"><strong>' + p.runs + '</strong></td><td class="num">' + p.hs + (p.hsNotOut ? '*' : '') + '</td>' +
+            '<td class="num">' + cnum(p.ave) + '</td><td class="num">' + cnum(p.sr, 1) + '</td>' +
+            '<td class="num">' + p.fifties + '/' + p.hundreds + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No batting yet.</div>';
+    html += '</div>';
+
+    html += '<div class="card"><h3>Most wickets in this fixture</h3>';
+    html += bowl.length
+      ? '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Overs</th><th class="num">Wkts</th><th class="num">BBI</th><th class="num">Ave</th><th class="num">Econ</th></tr></thead><tbody>' +
+        bowl.map(function (p) {
+          return '<tr><td>' + perfLink(p) + '</td><td>' + esc(p.teamName) + '</td>' +
+            '<td class="num">' + p.mat + '</td><td class="num">' + p.overs + '</td>' +
+            '<td class="num"><strong>' + p.wkts + '</strong></td><td class="num">' + esc(p.bbi || '—') + '</td>' +
+            '<td class="num">' + cnum(p.bowlAve) + '</td><td class="num">' + cnum(p.econ) + '</td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<div class="empty">No bowling yet.</div>';
+    html += '</div>';
+
+    if (moms.length) {
+      html += '<div class="card"><h3>🏆 Man of the Match in this fixture</h3>' +
+        '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Awards</th><th class="num">Points</th></tr></thead><tbody>' +
+        moms.map(function (p) {
+          return '<tr><td>' + perfLink(p) + '</td><td>' + esc(p.teamName) + '</td>' +
+            '<td class="num"><strong>' + p.moms + '</strong></td><td class="num">' + p.momPoints + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
+    html += '<p class="small muted">' + esc(HeadToHead.IDENTITY_NOTE) +
+      ' Performer stats count completed meetings only and exclude super-over balls, matching tournament stats. ' +
+      'Player names open their career profile.</p>';
+    app.innerHTML = html;
+  }
+
   /* ---------- Tournament detail ---------- */
   function viewTournament(app, id, tab) {
     var t = Storage.getTournament(id);
@@ -1271,6 +1570,27 @@
         return mm ? matchTitle(t, mm) : mid;
       } });
       html += tmsHTML || '<div class="empty">Milestones appear when a batter reaches fifty, a bowler takes five wickets, or someone claims a hat-trick.</div>';
+      html += '</div>';
+    }
+
+    if (typeof HeadToHead !== 'undefined') {
+      var h2hT = HeadToHead.computeHeadToHead(
+        [{ id: t.id, name: t.name, tournament: t, matches: matches }], scores,
+        { globalSettings: Storage.loadSettings() });
+      var playedPairs = h2hT.pairs.filter(function (p) { return p.played > 0; });
+      html += '<div class="card"><h3>⚔ Rivalries — head-to-head</h3>';
+      if (!playedPairs.length) {
+        html += '<div class="empty">Rivalries appear after the first completed match.</div>';
+      } else {
+        html += '<div class="table-wrap"><table><thead><tr><th>Matchup</th><th class="num">Played</th><th>Record</th><th>Last meeting</th></tr></thead><tbody>' +
+          playedPairs.map(function (p) {
+            return '<tr><td><a href="' + h2hHref(p.aKey, p.bKey) + '"><strong>' + esc(p.aName) + ' vs ' + esc(p.bName) + '</strong></a></td>' +
+              '<td class="num">' + p.played + '</td><td>' + esc(p.summary) + '</td>' +
+              '<td>' + (p.lastMeeting ? fmtDate(p.lastMeeting.date) : '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<p class="small muted">Open a matchup for past meetings, team comparison and top performers. ' +
+          'Records there combine every tournament you can view, matched by team name.</p>';
+      }
       html += '</div>';
     }
 
@@ -2553,6 +2873,7 @@
       (can('score.reset', { match: m, tournament: t }) && score ? '<button class="btn" id="btn-reset-score">Reset score</button>' : '') +
       (can('match.delete', { match: m, tournament: t }) ? '<button class="btn btn-danger" id="btn-delete-match">Delete match</button>' : '') +
       '<button class="btn" type="button" id="btn-share-jump">📲 Share</button>' +
+      (headToHeadHref(t, m) ? '<a class="btn" href="' + headToHeadHref(t, m) + '">⚔ Head-to-head</a>' : '') +
       '<button class="btn btn-primary" type="button" id="btn-pdf">⬇ Download PDF scorecard</button>' +
       '<button class="btn" type="button" id="btn-print">🖨 Print</button></div>';
     var shareInfo = matchShareInfo(t, m, score);

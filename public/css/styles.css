@@ -253,6 +253,32 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .team-pill { display: inline-block; padding: .18rem .6rem; border-radius: var(--pill-radius); background: var(--badge-bg); color: var(--badge-text); font-size: .82rem; font-weight: 600; border: 1px solid var(--line); }
 .player-meta { color: var(--muted); margin: .4rem 0 0; }
 
+/* Head-to-head (team rivalries) */
+.team-avatar-lg { width: 3.4rem; height: 3.4rem; font-size: 1rem; border-radius: 10px; }
+.h2h-hero { background: var(--hero-gradient); color: #FFFFFF; border-radius: var(--radius-lg);
+  padding: 1.2rem 1rem; margin: 0 0 1rem; box-shadow: var(--shadow);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1rem; align-items: center; }
+.h2h-team { text-align: center; min-width: 0; }
+.h2h-team .team-avatar-lg { margin: 0 auto; background: var(--brand); }
+.h2h-team-name { font-size: 1.25rem; font-weight: 800; margin-top: .45rem; overflow-wrap: break-word; }
+.h2h-team-sub { color: var(--hero-muted); font-size: .85rem; }
+.h2h-center { text-align: center; min-width: 0; }
+.h2h-record { font-size: 2.4rem; font-weight: 800; line-height: 1.05; letter-spacing: var(--heading-spacing); }
+.h2h-summary { font-weight: 700; margin-top: .3rem; }
+.h2h-sub { color: var(--hero-muted); font-size: .85rem; margin-top: .25rem; }
+.h2h-picker { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.h2h-picker select { flex: 1 1 180px; width: auto; }
+.h2h-vs-label { font-weight: 800; color: var(--muted); }
+.h2h-bar { display: flex; height: 1rem; border-radius: var(--pill-radius); overflow: hidden; background: var(--surface-alt); border: 1px solid var(--line); }
+.h2h-bar-a { background: var(--chart-1); }
+.h2h-bar-b { background: var(--chart-2); }
+.h2h-bar-drawn { background: var(--form-t-bg); }
+.h2h-swatch-drawn { background: var(--form-t-bg); }
+.h2h-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: .45rem; font-size: .88rem; font-weight: 600; }
+.h2h-legend .chart-swatch { display: inline-block; vertical-align: middle; }
+.h2h-compare th[scope="row"] { text-align: center; color: var(--muted); font-size: .85rem; }
+.h2h-compare td.num { text-align: center; }
+
 /* Scorecard */
 .score-head { font-size: 1.35rem; font-weight: 800; }
 .score-sub { color: var(--muted); font-size: .9rem; }
