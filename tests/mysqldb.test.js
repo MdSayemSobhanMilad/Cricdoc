@@ -71,15 +71,41 @@ test('init creates all 9 tables with MySQL types and inline indexes', async () =
   const pool = fakePool(() => ({ affectedRows: 0 }));
   const db = Db.createMysqlDb(pool);
   await db.init();
-  eq(pool.calls.length, 9, 'nine CREATE TABLE statements');
+  const creates = pool.calls.filter(c => /CREATE TABLE/i.test(c.text));
+  eq(creates.length, 9, 'nine CREATE TABLE statements');
   const all = pool.calls.map(c => c.text).join('\n');
   ok(all.includes('data JSON NOT NULL'), 'JSON columns');
   ok(all.includes('active TINYINT(1) NOT NULL DEFAULT 1'), 'TINYINT active');
   ok(all.includes('created_at VARCHAR(30) NOT NULL'), 'VARCHAR(30) timestamps');
   ok(all.includes('username VARCHAR(191) NOT NULL UNIQUE'), 'unique username');
+  ok(all.includes('parent_id VARCHAR(191) NULL'), 'parent_id column for branches');
   ok(all.includes('KEY idx_matches_tournament (tournament_id)'), 'inline index');
   ok(all.includes('ENGINE=InnoDB'), 'InnoDB');
   ok(!/JSONB|TIMESTAMPTZ|::|RETURNING|ON CONFLICT/i.test(all), 'no Postgres syntax left');
+});
+
+test('init migrates parent_id only when the column is missing', async () => {
+  const missing = fakePool(() => [{ c: 0 }]);
+  await Db.createMysqlDb(missing).init();
+  ok(missing.calls.some(c => /ALTER TABLE users ADD COLUMN parent_id/i.test(c.text)), 'ALTER runs when missing');
+  const present = fakePool(() => [{ c: 1 }]);
+  await Db.createMysqlDb(present).init();
+  ok(!present.calls.some(c => /ALTER TABLE/i.test(c.text)), 'no ALTER when present');
+});
+
+test('insertUser stores moderator role and parent_id', async () => {
+  const pool = fakePool(() => ({ affectedRows: 1 }));
+  const db = Db.createMysqlDb(pool);
+  await db.insertUser({ id: 'u_mod', username: 'mod1', displayName: 'Mod One', passwordHash: 'h',
+    role: 'moderator', parentId: 'u_admin', active: true, createdAt: '2026-12-10T00:00:00.000Z' });
+  const call = pool.calls[0];
+  ok(/parent_id/i.test(call.text), 'insert names parent_id');
+  ok(call.values.includes('moderator'), 'moderator role bound');
+  ok(call.values.includes('u_admin'), 'parent id bound');
+  await db.insertUser({ id: 'u_x', username: 'x', displayName: 'X', passwordHash: 'h',
+    role: 'superuser', active: true, createdAt: '2026-12-10T00:00:00.000Z' });
+  ok(pool.calls[1].values.includes('user'), 'unknown role normalizes to user');
+  ok(pool.calls[1].values.includes(null), 'missing parent binds null');
 });
 
 test('isInitialized reads information_schema count', async () => {

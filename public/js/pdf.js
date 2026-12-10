@@ -365,6 +365,24 @@
     });
   }
 
+  // Map Stats.computeMatchImpact ranked entries to mvpRows input.
+  // Ranked entries carry FLAT batting/bowling/fielding/bonus/total
+  // fields (plus a breakdown mirror) — there is no `points` object
+  // on them. Reading e.points.* here was the v9.24.0 regression
+  // that made every real scorecard PDF fail with "Could not
+  // generate PDF"; keep this mapping in one tested place.
+  function mvpRowsFromRanked(ranked, teamNameFn, limit) {
+    if (!ranked || !ranked.length) return null;
+    var cap = limit == null ? 12 : limit;
+    return ranked.slice(0, cap).map(function (e) {
+      var p = (e && e.breakdown) || e || {};
+      return { name: e ? e.name : '',
+        teamName: (e && e.teamName) || (teamNameFn && e ? teamNameFn(e.teamId) : '') || '',
+        batting: p.batting, bowling: p.bowling,
+        fielding: p.fielding, bonus: p.bonus, total: p.total };
+    });
+  }
+
   function assembleScorecardModel(opts) {
     opts = opts || {};
     var playerNames = opts.playerNames || {};
@@ -1057,6 +1075,7 @@
     buildScorecardPdf: buildScorecardPdf,
     scorecardFilename: scorecardFilename,
     sanitize: sanitize,
+    mvpRowsFromRanked: mvpRowsFromRanked,
     _initials: initialsPdf,
     _teamInitials: teamInitialsPdf,
     _textOn: textOnPdf,

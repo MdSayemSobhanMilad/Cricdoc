@@ -2,7 +2,7 @@
  * storage.js — localStorage schema, seed data, export/import.
  *
  * SCHEMA (all keys are JSON strings in localStorage):
- *   cricket_users        [{id, username, displayName, passwordHash, role:'admin'|'user', active, createdAt}]
+ *   cricket_users        [{id, username, displayName, passwordHash, role:'admin'|'moderator'|'user', parentId, active, createdAt}]
  *   cricket_tournaments  [{id, name, format, visibility:'public'|'private',
  *                          status:'draft'|'ongoing'|'completed'|'archived', ownerId,
  *                          settings:{...overrides}, teams:[{id,name}],
@@ -786,7 +786,7 @@
   function seedFresh() {
     var t0 = nowISO();
     saveUsers([{ id: V1_ADMIN_ID, username: 'admin', displayName: 'Administrator',
-      passwordHash: hashPassword('admin123'), role: 'admin', active: true, createdAt: t0 }]);
+      passwordHash: hashPassword('admin123'), role: 'admin', parentId: null, active: true, createdAt: t0 }]);
     saveSettings(JSON.parse(JSON.stringify(global.Settings.DEFAULT_SETTINGS)));
     saveTournaments([]);
     saveMatches([]);

@@ -232,6 +232,10 @@ h3 { font-size: 1rem; margin: .9rem 0 .4rem; letter-spacing: var(--heading-spaci
 
 /* Badges */
 .badge { display: inline-block; padding: .08rem .5rem; border-radius: var(--badge-radius); font-size: .74rem; font-weight: 700; background: var(--badge-bg); color: var(--badge-text); vertical-align: middle; }
+.badge-role-admin { background: var(--navy); color: #FFFFFF; }
+.badge-role-moderator { background: var(--accent-soft-bg); color: var(--accent-soft-text); }
+.badge-role-user { background: var(--badge-bg); color: var(--badge-text); }
+.records-filters .form-grid { align-items: end; }
 .badge-live { background: var(--live-bg); color: var(--live-text); }
 .badge-live::before { content: ""; display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--live-dot); margin-right: .3rem; vertical-align: middle; animation: cm-pulse 1.2s ease-in-out infinite; }
 @keyframes cm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }

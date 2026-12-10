@@ -306,13 +306,9 @@
     var mvpRows = null;
     if (score) {
       var impact = Stats.computeMatchImpact(m, score, statsCtx(t, m));
-      if (impact.ranked && impact.ranked.length) {
-        mvpRows = impact.ranked.slice(0, 12).map(function (e) {
-          return { name: e.name, teamName: e.teamName || teamName(t, e.teamId),
-            batting: e.points.batting, bowling: e.points.bowling,
-            fielding: e.points.fielding, bonus: e.points.bonus, total: e.total };
-        });
-      }
+      // Ranked entries carry flat batting/bowling/... fields (no
+      // `points` object) — map via the tested pdf.js helper.
+      mvpRows = Pdf.mvpRowsFromRanked(impact.ranked, function (tid) { return teamName(t, tid); }, 12);
     }
     var mom = null;
     if (m.result && m.result.mom) {
@@ -358,6 +354,11 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
       toast('PDF scorecard downloaded.');
     } catch (e) {
+      // Genuine unexpected failure only: keep the print fallback,
+      // but leave a diagnosable trace in the console.
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('CricMan: PDF scorecard generation failed for match ' + (m && m.id), e);
+      }
       toast('Could not generate PDF — try Print instead.', 'error');
     }
   }
@@ -603,10 +604,18 @@
     if (Permissions.isAdmin(u)) {
       html += navLink('#/admin/users', T('nav.users'), 'admin-users') + navLink('#/admin/settings', T('nav.globalSettings'), 'admin-settings') +
         navLink('#/admin/activity', T('nav.activity'), 'admin-activity') + navLink('#/admin/data', T('nav.data'), 'admin-data');
+    } else if (Permissions.isModerator(u)) {
+      // Moderators manage their branch's users and see branch
+      // activity; global settings and data stay admin-only.
+      html += navLink('#/admin/users', T('nav.users'), 'admin-users') +
+        navLink('#/admin/activity', T('nav.activity'), 'admin-activity');
+    } else if (u) {
+      html += navLink('#/admin/activity', T('nav.activity'), 'admin-activity');
     }
     if (I18n) html += I18n.toggleHTML(lang);
     if (u) {
-      html += '<span class="user-chip">' + esc(u.displayName) + (u.role === 'admin' ? ' · ' + T('nav.admin') : '') + '</span>' +
+      html += '<span class="user-chip">' + esc(u.displayName) +
+        (u.role === 'admin' ? ' · ' + T('nav.admin') : u.role === 'moderator' ? ' · ' + T('nav.moderator') : '') + '</span>' +
         '<button class="btn-nav" id="nav-logout">' + T('nav.logout') + '</button>';
     } else {
       html += '<a class="btn-nav" href="#/login" style="text-decoration:none">' + T('nav.login') + '</a>';
@@ -1612,15 +1621,20 @@
   // scorecards preload in server mode; computeRecordsNow assumes
   // they are present (used on the player profile, where loadCareer
   // has already ensured them).
-  function computeRecordsNow() {
+  // Records page filter state (per page visit; not persisted).
+  var recordsFilter = { sourceId: null, teamKey: null, playerQuery: '', group: 'all' };
+  function computeRecordsNow(filter) {
     var sources = careerSources();
     var scores = {};
     sources.forEach(function (src) {
       src.matches.forEach(function (m) { var sc = Storage.loadScore(m.id); if (sc) scores[m.id] = sc; });
     });
-    return Records.computeRecords(sources, scores, { globalSettings: Storage.loadSettings() });
+    return Records.computeRecords(sources, scores, {
+      globalSettings: Storage.loadSettings(),
+      filter: filter ? { sourceId: filter.sourceId, teamKey: filter.teamKey, playerQuery: filter.playerQuery } : null
+    });
   }
-  function loadRecords(app) {
+  function loadRecords(app, filter) {
     var sources = careerSources();
     var missing = [];
     sources.forEach(function (src) {
@@ -1634,7 +1648,58 @@
       Storage.ensureScores(missing).then(function () { if (tok === renderToken) render(); });
       return null;
     }
-    return computeRecordsNow();
+    return computeRecordsNow(filter);
+  }
+  function recordsFilterHTML(sources) {
+    var f = recordsFilter;
+    var teamOpts = Records.teamOptions(sources);
+    var groupLabel = { all: T('records.filterAllCategories'), batting: T('records.groupBatting'),
+      bowling: T('records.groupBowling'), team: T('records.groupTeam') };
+    var active = Records.filterActive(f) || f.group !== 'all';
+    return '<div class="card records-filters"><h3>' + ic('filter') + ' ' + esc(T('records.filtersTitle')) + '</h3>' +
+      '<div class="form-grid">' +
+      '<div><label for="rf-source">' + esc(T('records.filterTournament')) + '</label><select id="rf-source">' +
+      '<option value="">' + esc(T('records.filterAllTournaments')) + '</option>' +
+      sources.map(function (s) {
+        return '<option value="' + esc(s.id) + '"' + (f.sourceId === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div><label for="rf-team">' + esc(T('records.filterTeam')) + '</label><select id="rf-team">' +
+      '<option value="">' + esc(T('records.filterAllTeams')) + '</option>' +
+      teamOpts.map(function (t) {
+        return '<option value="' + esc(t.key) + '"' + (f.teamKey === t.key ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div><label for="rf-player">' + esc(T('records.filterPlayer')) + '</label>' +
+      '<input type="search" id="rf-player" value="' + esc(f.playerQuery) + '" placeholder="' + esc(T('records.filterPlayerPlaceholder')) + '"></div>' +
+      '<div><label for="rf-group">' + esc(T('records.filterCategory')) + '</label><select id="rf-group">' +
+      Records.CATEGORY_GROUPS.map(function (g) {
+        return '<option value="' + g.id + '"' + (f.group === g.id ? ' selected' : '') + '>' + esc(groupLabel[g.id] || g.title) + '</option>';
+      }).join('') + '</select></div></div>' +
+      (active ? '<p class="small muted">' + esc(T('records.filteredNote')) + '</p>' +
+        '<button class="btn btn-sm" id="rf-clear">' + esc(T('records.clearFilters')) + '</button>' : '') +
+      '</div>';
+  }
+  function wireRecordsFilters(app) {
+    var src = $('#rf-source', app), team = $('#rf-team', app),
+      player = $('#rf-player', app), group = $('#rf-group', app), clear = $('#rf-clear', app);
+    if (src) src.onchange = function () { recordsFilter.sourceId = src.value || null; render(); };
+    if (team) team.onchange = function () { recordsFilter.teamKey = team.value || null; render(); };
+    if (group) group.onchange = function () { recordsFilter.group = group.value || 'all'; render(); };
+    if (player) {
+      var timer = null;
+      player.oninput = function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          recordsFilter.playerQuery = player.value;
+          render();
+          var again = $('#rf-player');
+          if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+        }, 250);
+      };
+    }
+    if (clear) clear.onclick = function () {
+      recordsFilter = { sourceId: null, teamKey: null, playerQuery: '', group: 'all' };
+      render();
+    };
   }
   function recordPlayerLink(e) {
     if (!e || !e.key || e.key.indexOf('id:') === 0) return esc(e ? e.name : '—');
@@ -1656,13 +1721,22 @@
   }
 
   function viewRecords(app) {
-    var rec = loadRecords(app);
+    var sources = careerSources();
+    var rec = loadRecords(app, recordsFilter);
     if (!rec) return;
+    var filtersOn = Records.filterActive(recordsFilter) || recordsFilter.group !== 'all';
+    var cats = Records.CATEGORIES.filter(function (cat) {
+      return recordsFilter.group === 'all' || cat.group === recordsFilter.group;
+    });
     var html = '<h1>Records</h1><p class="muted">The CricMan record book — the best team totals, scores, ' +
-      'bowling figures and fastest marks across every tournament you can view. ' + esc(Records.IDENTITY_NOTE) + '</p>';
+      'bowling figures and fastest marks across every tournament you can view. ' + esc(Records.IDENTITY_NOTE) + '</p>' +
+      recordsFilterHTML(sources);
     if (!rec.completedMatches) {
-      app.innerHTML = html + '<div class="empty"><h3>No records yet</h3>' +
-        '<p>Records appear after the first completed match. Score a match to the end and the record book opens here.</p></div>';
+      app.innerHTML = html + (filtersOn
+        ? '<div class="empty"><h3>' + esc(T('records.noMatchTitle')) + '</h3><p>' + esc(T('records.noMatchBody')) + '</p></div>'
+        : '<div class="empty"><h3>No records yet</h3>' +
+          '<p>Records appear after the first completed match. Score a match to the end and the record book opens here.</p></div>');
+      wireRecordsFilters(app);
       return;
     }
     var c = rec.counts;
@@ -1677,7 +1751,7 @@
       '</div></div>';
 
     // Holder cards
-    html += '<div class="record-holders">' + Records.CATEGORIES.map(function (cat) {
+    html += '<div class="record-holders">' + cats.map(function (cat) {
       var h = rec.holders[cat.id];
       var who = !h ? '<p class="muted">Not yet set.</p>'
         : cat.kind === 'team'
@@ -1691,7 +1765,7 @@
     }).join('') + '</div>';
 
     // Top-10 lists
-    Records.CATEGORIES.forEach(function (cat) {
+    cats.forEach(function (cat) {
       var list = rec.lists[cat.list] || [];
       html += '<div class="card"><h3>' + ic(cat.icon) + ' ' + esc(cat.title) + ' — top ' + Records.LIST_LIMIT + '</h3>';
       if (!list.length) {
@@ -1735,6 +1809,7 @@
     html += '<p class="small muted">' + esc(Records.RULES_NOTE) + ' ' + esc(Records.IDENTITY_NOTE) +
       ' Player names open their career profile, where records they hold are badged.</p>';
     app.innerHTML = html;
+    wireRecordsFilters(app);
   }
 
   /* ---------- Tournament detail ---------- */
@@ -2613,6 +2688,7 @@
     function reasonText(reason) {
       if (reason === 'owner-protected') return 'The tournament owner (creator) cannot be removed or demoted.';
       if (reason === 'owner-level-required') return 'Only the owner, a co-owner, or an admin can grant or change the Co-owner role.';
+      if (reason === 'outside-branch') return 'Moderators can only assign users from their own branch.';
       if (reason === 'user-not-found') return 'That user does not exist.';
       if (reason === 'user-inactive') return 'That user account is deactivated.';
       if (reason === 'not-assigned') return 'That user is not assigned.';
@@ -2643,7 +2719,9 @@
     if (!(t.assignments || []).length) html += '<div class="empty">No other assignments yet.</div>';
     if (canAssign) {
       var assignedIds = (t.assignments || []).map(function (a) { return a.userId; });
-      var candidates = users.filter(function (u) { return u.active && u.id !== t.ownerId && assignedIds.indexOf(u.id) === -1; });
+      // Moderators only ever see (and assign) their branch users.
+      var candidatePool = Permissions.visibleUsersFor(me, users);
+      var candidates = candidatePool.filter(function (u) { return u.active && u.id !== t.ownerId && assignedIds.indexOf(u.id) === -1; });
       html += '<h3>Add assignment</h3>' + (candidates.length
         ? '<form id="assign-form"><div class="row"><select id="assign-user" style="width:auto">' +
           candidates.map(function (u) { return '<option value="' + u.id + '">' + esc(u.displayName) + ' (' + esc(u.username) + ')</option>'; }).join('') +
@@ -2941,7 +3019,9 @@
     var canSetup = can('match.setup', { match: m, tournament: t });
     var settings = effSettings(t, m);
     var ppt = settings.playersPerTeam;
-    var locked = m.status !== 'upcoming' && !Permissions.isAdmin(user());
+    var locked = m.status !== 'upcoming' &&
+      !(Permissions.isAdmin(user()) || Permissions.tournamentRole(user(), t) === 'admin' ||
+        Permissions.standaloneRole(user(), m) === 'admin');
     var html = '<p class="small"><a href="#/match/' + m.id + '">' + ic('arrowLeft') + ' Scorecard</a> · ' +
       (ctx.isStandalone ? '<span class="badge badge-standalone">Standalone match</span>'
         : '<a href="#/tournament/' + t.id + '?tab=fixtures">' + esc(t.name) + ' fixtures</a>') + '</p>' +
@@ -3495,7 +3575,8 @@
       }).join('') + '</div>';
     }
     if (canAssign) {
-      var candidates = users.filter(function (u) { return u.active && (m.scorers || []).indexOf(u.id) === -1; });
+      var candidates = Permissions.visibleUsersFor(user(), users)
+        .filter(function (u) { return u.active && (m.scorers || []).indexOf(u.id) === -1; });
       html += candidates.length
         ? '<form id="scorer-form" style="margin-top:.7rem"><div class="row"><select id="scorer-user" style="width:auto">' +
           candidates.map(function (u) { return '<option value="' + u.id + '">' + esc(u.displayName) + ' (' + esc(u.username) + ')</option>'; }).join('') +
@@ -5139,23 +5220,65 @@
     }
     return true;
   }
+  function usersGuard(app) {
+    if (!Permissions.canManageUsers(user())) {
+      app.innerHTML = '<div class="empty"><h2>' + esc(T('users.guardTitle')) + '</h2><p>' + esc(T('users.guardBody')) + '</p><p><a class="btn btn-primary" href="#/login">Login</a></p></div>';
+      return false;
+    }
+    return true;
+  }
+  function activityGuard(app) {
+    if (!user()) {
+      app.innerHTML = '<div class="empty"><h2>' + esc(T('activity.title')) + '</h2><p>' + esc(T('activity.guardBody')) + '</p><p><a class="btn btn-primary" href="#/login">Login</a></p></div>';
+      return false;
+    }
+    return true;
+  }
+  function accountRoleBadge(role) {
+    var icon = role === 'admin' ? 'crown' : role === 'moderator' ? 'shield' : 'users';
+    var label = role === 'admin' ? T('users.roleAdmin') : role === 'moderator' ? T('users.roleModerator') : T('users.roleUser');
+    return '<span class="badge badge-role-' + esc(role) + '">' + ic(icon, { size: 13 }) + ' ' + esc(label) + '</span>';
+  }
+  function accountRoleOptions(actor, selected) {
+    return Permissions.creatableRoles(actor).map(function (r) {
+      var label = r === 'admin' ? T('users.roleAdmin') : r === 'moderator' ? T('users.roleModerator') : T('users.roleUser');
+      return '<option value="' + r + '"' + (r === selected ? ' selected' : '') + '>' + esc(label) + '</option>';
+    }).join('');
+  }
   function viewAdminUsers(app) {
-    if (!adminGuard(app)) return;
-    var users = Storage.loadUsers();
-    var html = '<h1>User management</h1><div class="card"><h3>Create user</h3><form id="nu-form"><div class="form-grid">' +
-      '<div><label for="nu-user">Username *</label><input type="text" id="nu-user" required></div>' +
-      '<div><label for="nu-name">Display name</label><input type="text" id="nu-name"></div>' +
-      '<div><label for="nu-pass">Password (min 6) *</label><input type="text" id="nu-pass" required></div>' +
-      '<div><label for="nu-role">Role</label><select id="nu-role"><option value="user">User</option><option value="admin">Admin</option></select></div></div>' +
-      '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">Create user</button></form></div>' +
-      '<div class="card"><div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>';
+    if (!usersGuard(app)) return;
+    var me = user();
+    var allUsers = Storage.loadUsers();
+    var users = Permissions.visibleUsersFor(me, allUsers);
+    var byId = {};
+    allUsers.forEach(function (u) { byId[u.id] = u; });
+    function creatorLabel(u) {
+      if (!u.parentId) return T('users.rootAdmin');
+      var p = byId[u.parentId];
+      return p ? (p.displayName || p.username) : T('users.rootAdmin');
+    }
+    var html = '<h1>' + esc(T('users.title')) + '</h1>' +
+      (Permissions.isModerator(me) ? '<p class="muted">' + esc(T('users.branchNote')) + '</p>' : '') +
+      '<div class="card"><h3>' + esc(T('users.createUser')) + '</h3><form id="nu-form"><div class="form-grid">' +
+      '<div><label for="nu-user">' + esc(T('users.username')) + '</label><input type="text" id="nu-user" required></div>' +
+      '<div><label for="nu-name">' + esc(T('users.displayName')) + '</label><input type="text" id="nu-name"></div>' +
+      '<div><label for="nu-pass">' + esc(T('users.password')) + '</label><input type="text" id="nu-pass" required></div>' +
+      '<div><label for="nu-role">' + esc(T('users.role')) + '</label><select id="nu-role">' + accountRoleOptions(me, 'user') + '</select></div></div>' +
+      '<button class="btn btn-primary" type="submit" style="margin-top:.7rem">' + esc(T('users.createUser')) + '</button></form></div>' +
+      '<div class="card"><div class="table-wrap"><table><thead><tr><th>' + esc(T('users.roleUser')) + '</th><th>' + esc(T('users.role')) + '</th><th>' + esc(T('users.createdBy')) + '</th><th>' + esc(T('users.status')) + '</th><th>' + esc(T('users.created')) + '</th><th></th></tr></thead><tbody>';
     users.forEach(function (u) {
-      html += '<tr><td><strong>' + esc(u.displayName) + '</strong> <span class="muted small">(' + esc(u.username) + ')</span></td>' +
-        '<td><span class="badge">' + esc(u.role) + '</span></td><td>' + (u.active ? 'Active' : '<span style="color:var(--danger);font-weight:700">Deactivated</span>') + '</td>' +
+      var role = Permissions.normalizeAccountRole(u.role);
+      var canManage = Permissions.canManageUserTarget(me, u, allUsers);
+      var canDelete = Permissions.canDeleteUserTarget(me, u, allUsers);
+      html += '<tr><td><strong>' + esc(u.displayName) + '</strong> <span class="muted small">(' + esc(u.username) + ')</span>' +
+        (u.id === me.id ? ' <span class="badge">' + esc(T('users.you')) + '</span>' : '') + '</td>' +
+        '<td>' + accountRoleBadge(role) + '</td>' +
+        '<td class="small">' + esc(creatorLabel(u)) + '</td>' +
+        '<td>' + (u.active ? esc(T('users.active')) : '<span style="color:var(--danger);font-weight:700">' + esc(T('users.deactivated')) + '</span>') + '</td>' +
         '<td class="small">' + fmtTime(u.createdAt) + '</td><td><div class="row">' +
-        '<button class="btn btn-sm" data-edit-user="' + u.id + '">Edit</button>' +
-        '<button class="btn btn-sm" data-reset-user="' + u.id + '">Reset password</button>' +
-        (u.id !== user().id ? '<button class="btn btn-sm btn-danger" data-del-user="' + u.id + '">Delete</button>' : '') +
+        (canManage ? '<button class="btn btn-sm" data-edit-user="' + u.id + '">' + esc(T('users.edit')) + '</button>' +
+          '<button class="btn btn-sm" data-reset-user="' + u.id + '">' + esc(T('users.resetPassword')) + '</button>' : '') +
+        (canDelete ? '<button class="btn btn-sm btn-danger" data-del-user="' + u.id + '">' + esc(T('users.delete')) + '</button>' : '') +
         '</div></td></tr>';
     });
     html += '</tbody></table></div></div>';
@@ -5165,45 +5288,45 @@
       var r = await Auth.createUser(user(), { username: $('#nu-user').value, displayName: $('#nu-name').value,
         password: $('#nu-pass').value, role: $('#nu-role').value });
       if (!r.ok) return toast(r.error, 'error');
-      toast('User created.'); render();
+      toast(T('users.createdToast')); render();
     };
     $all('[data-edit-user]', app).forEach(function (btn) {
       btn.onclick = function () {
         var u = Auth.findUser(btn.getAttribute('data-edit-user'));
-        openModal('<h3>Edit user — ' + esc(u.username) + '</h3>' +
-          '<label for="eu-name">Display name</label><input type="text" id="eu-name" value="' + esc(u.displayName) + '">' +
-          '<label for="eu-role">Role</label><select id="eu-role"><option value="user"' + (u.role === 'user' ? ' selected' : '') + '>User</option><option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>Admin</option></select>' +
-          '<label class="check-line" style="margin-top:.7rem"><input type="checkbox" id="eu-active"' + (u.active ? ' checked' : '') + '> Active (deactivated users cannot log in)</label>' +
-          '<div class="row" style="justify-content:flex-end;margin-top:1rem"><button class="btn" id="eu-cancel">Cancel</button><button class="btn btn-primary" id="eu-ok">Save</button></div>');
+        openModal('<h3>' + esc(T('users.editTitle', { name: u.username })) + '</h3>' +
+          '<label for="eu-name">' + esc(T('users.displayName')) + '</label><input type="text" id="eu-name" value="' + esc(u.displayName) + '">' +
+          '<label for="eu-role">' + esc(T('users.role')) + '</label><select id="eu-role">' + accountRoleOptions(me, Permissions.normalizeAccountRole(u.role)) + '</select>' +
+          '<label class="check-line" style="margin-top:.7rem"><input type="checkbox" id="eu-active"' + (u.active ? ' checked' : '') + '> ' + esc(T('users.activeLabel')) + '</label>' +
+          '<div class="row" style="justify-content:flex-end;margin-top:1rem"><button class="btn" id="eu-cancel">' + esc(T('users.cancelBtn')) + '</button><button class="btn btn-primary" id="eu-ok">' + esc(T('users.saveBtn')) + '</button></div>');
         $('#eu-cancel').onclick = closeModal;
         $('#eu-ok').onclick = async function () {
           var r = await Auth.updateUser(user(), u.id, { displayName: $('#eu-name').value, role: $('#eu-role').value, active: $('#eu-active').checked });
           if (!r.ok) return toast(r.error, 'error');
-          closeModal(); toast('User updated.'); render();
+          closeModal(); toast(T('users.updatedToast')); render();
         };
       };
     });
     $all('[data-reset-user]', app).forEach(function (btn) {
       btn.onclick = function () {
         var u = Auth.findUser(btn.getAttribute('data-reset-user'));
-        openModal('<h3>Reset password — ' + esc(u.username) + '</h3>' +
-          '<label for="rp-pass">New password (min 6)</label><input type="text" id="rp-pass">' +
-          '<div class="row" style="justify-content:flex-end;margin-top:1rem"><button class="btn" id="rp-cancel">Cancel</button><button class="btn btn-primary" id="rp-ok">Reset</button></div>');
+        openModal('<h3>' + esc(T('users.resetTitle', { name: u.username })) + '</h3>' +
+          '<label for="rp-pass">' + esc(T('users.newPassword')) + '</label><input type="text" id="rp-pass">' +
+          '<div class="row" style="justify-content:flex-end;margin-top:1rem"><button class="btn" id="rp-cancel">' + esc(T('users.cancelBtn')) + '</button><button class="btn btn-primary" id="rp-ok">' + esc(T('users.resetBtn')) + '</button></div>');
         $('#rp-cancel').onclick = closeModal;
         $('#rp-ok').onclick = async function () {
           var r = await Auth.resetPassword(user(), u.id, $('#rp-pass').value);
           if (!r.ok) return toast(r.error, 'error');
-          closeModal(); toast('Password reset for ' + u.username + '.'); render();
+          closeModal(); toast(T('users.passwordResetToast', { name: u.username })); render();
         };
       };
     });
     $all('[data-del-user]', app).forEach(function (btn) {
       btn.onclick = function () {
         var u = Auth.findUser(btn.getAttribute('data-del-user'));
-        confirmModal('Delete user?', 'Delete "' + u.username + '"? Their tournaments remain but lose their owner account.', 'Delete', async function () {
+        confirmModal(T('users.deleteTitle'), T('users.deleteBody', { name: u.username }), T('users.delete'), async function () {
           var r = await Auth.deleteUser(user(), u.id);
           if (!r.ok) return toast(r.error, 'error');
-          toast('User deleted.'); render();
+          toast(T('users.deletedToast')); render();
         });
       };
     });
@@ -5217,12 +5340,18 @@
   }
 
   function viewAdminActivity(app) {
-    if (!adminGuard(app)) return;
-    var log = Storage.loadActivity().slice(0, 200);
-    var html = '<h1>Activity log</h1><div class="card">';
-    if (!log.length) html += '<div class="empty">No activity recorded yet.</div>';
+    if (!activityGuard(app)) return;
+    var me = user();
+    var allUsers = Storage.loadUsers();
+    // Server mode already scopes the feed; filtering again here
+    // keeps local mode (full local log) to the same rule.
+    var log = Permissions.visibleActivityFor(me, Storage.loadActivity(), allUsers).slice(0, 200);
+    var scopeNote = Permissions.isAdmin(me) ? T('activity.scopeAdmin')
+      : Permissions.isModerator(me) ? T('activity.scopeBranch') : T('activity.scopeOwn');
+    var html = '<h1>' + esc(T('activity.title')) + '</h1><p class="muted">' + esc(scopeNote) + '</p><div class="card">';
+    if (!log.length) html += '<div class="empty">' + esc(T('activity.emptyFiltered')) + '</div>';
     else {
-      html += '<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>' +
+      html += '<div class="table-wrap"><table><thead><tr><th>' + esc(T('activity.when')) + '</th><th>' + esc(T('activity.who')) + '</th><th>' + esc(T('activity.action')) + '</th><th>' + esc(T('activity.details')) + '</th></tr></thead><tbody>' +
         log.map(function (e) {
           return '<tr><td class="small">' + fmtTime(e.at) + '</td><td>' + esc(userName(e.userId)) + '</td>' +
             '<td><span class="badge">' + esc(e.action) + '</span></td><td class="small">' + esc(e.details) + '</td></tr>';

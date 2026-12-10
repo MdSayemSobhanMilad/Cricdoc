@@ -301,5 +301,195 @@ test('legacy innings without analysis omit sections cleanly', () => {
   ok(s.includes('Batting'), 'core scorecard still renders');
 });
 
+/* ---------- regression: real-match pipeline (v9.28.0) ----------
+ * The v9.24.0 rich PDF read e.points.* off Stats.computeMatchImpact
+ * ranked entries, which carry FLAT batting/bowling/fielding/bonus/
+ * total fields — every real match threw and fell back to print.
+ * These tests run the real Scoring → Stats → Pdf.mvpRowsFromRanked
+ * → assemble → build pipeline for several match shapes. */
+const Settings = require('../public/js/settings.js');
+const Scoring = require('../public/js/scoring.js');
+const Charts = require('../public/js/charts.js');
+const WagonWheel = require('../public/js/wagonwheel.js');
+const Partnerships = require('../public/js/partnerships.js');
+const Milestones = require('../public/js/milestones.js');
+const Commentary = require('../public/js/commentary.js');
+const BowlingSpells = require('../public/js/bowlingspells.js');
+const Stats = require('../public/js/stats.js');
+const ImpactPlayer = require('../public/js/impactplayer.js');
+
+const PNAMES = {};
+const PA = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'], PB = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8'];
+PA.forEach((id, i) => { PNAMES[id] = 'Alpha Player ' + (i + 1); });
+PB.forEach((id, i) => { PNAMES[id] = 'Beta Player ' + (i + 1); });
+PNAMES.a9 = 'Alpha Impact'; PNAMES.b9 = 'Beta Impact';
+
+function psettings(over) {
+  return Object.assign({}, Settings.DEFAULT_SETTINGS, { oversPerInnings: 5, playersPerTeam: 8, squadSize: 9 }, over || {});
+}
+function play(opts) {
+  const cfg = { battingTeamId: opts.bat, bowlingTeamId: opts.bowl, battingOrder: opts.order, bowlingXI: opts.xi,
+    openingStrikerId: opts.order[0], openingNonStrikerId: opts.order[1], openingBowlerId: opts.bowler,
+    settings: opts.settings, target: opts.target == null ? null : opts.target, playerNames: PNAMES, impactPlayers: { A: 'a9', B: 'b9' } };
+  const st = Scoring.createState(cfg);
+  const stored = [];
+  const bowlers = opts.bowlers; let bi = 0;
+  for (const spec of opts.seq) {
+    if (st.inningsEnded) break;
+    if (spec.impact) {
+      const ev = { type: 'impact', teamId: spec.impact.teamId, inId: spec.impact.inId, outId: spec.impact.outId };
+      const r = Scoring.applyImpact(st, ev);
+      if (!r.ok) throw new Error('impact failed: ' + r.error);
+      stored.push(ev); continue;
+    }
+    if (spec.swap) { const r = Scoring.applySwap(st, { type: 'swap' }); if (!r.ok) throw new Error('swap ' + r.error); stored.push({ type: 'swap' }); continue; }
+    if (spec.revision) {
+      const ev = { type: 'revision', oversLimit: spec.revision.overs, target: spec.revision.target, revisedTarget: { method: 'resource', par: spec.revision.target - 1 } };
+      const r = Scoring.applyRevision(st, ev); if (!r.ok) throw new Error('revision ' + r.error);
+      stored.push(r.state.balls[r.state.balls.length - 1]); continue;
+    }
+    const b = { batRuns: spec.r || 0, extraType: spec.x || null, extraRuns: spec.xr || 0, wicket: null,
+      bowlerId: st.bowlerId, strikerId: st.strikerId, nonStrikerId: st.nonStrikerId, shotDirection: spec.dir || null };
+    if (st.pendingBowler) { bi = (bi + 1) % bowlers.length; b.bowlerId = bowlers[bi]; }
+    if (st.pendingBatterEnd === 'striker') b.strikerId = spec.in;
+    if (st.pendingBatterEnd === 'nonstriker') b.nonStrikerId = spec.in;
+    if (spec.w) b.wicket = { type: spec.w, outEnd: spec.outEnd || 'striker', outPlayerId: (spec.outEnd === 'nonstriker' ? b.nonStrikerId : b.strikerId), fielderId: spec.f || null };
+    const r = Scoring.applyBall(st, JSON.parse(JSON.stringify(b)));
+    if (!r.ok) throw new Error('ball failed: ' + r.error + ' ' + JSON.stringify(spec));
+    stored.push(b);
+  }
+  const meta = { battingTeamId: opts.bat, bowlingTeamId: opts.bowl, battingOrder: opts.order, bowlingXI: opts.xi,
+    openingStrikerId: opts.order[0], openingNonStrikerId: opts.order[1], openingBowlerId: opts.bowler,
+    target: opts.target == null ? null : opts.target, balls: stored, endedManually: !!opts.endedManually, impactPlayers: { A: 'a9', B: 'b9' } };
+  if (opts.superOver) { meta.superOver = true; meta.superOverRound = 1; meta.superOverPart = 1; }
+  return { meta, state: st };
+}
+function seqRich(p) {
+  return [
+    { r: 4, dir: 'cover' }, { r: 1 }, { w: 'bowled' }, { r: 6, in: p + '3', dir: 'midwicket' }, { x: 'wide', xr: 1 }, { r: 2 }, { r: 1 },
+    { r: 0 }, { r: 4, dir: 'point' }, { r: 1 }, { r: 6, dir: 'longon' }, { r: 2 }, { r: 1 },
+    { r: 1 }, { w: 'caught', f: 'b3' }, { r: 4, in: p + '4', dir: 'cover' }, { r: 1 }, { r: 0 }, { r: 2 },
+    { r: 6, dir: 'straight' }, { r: 1 }, { r: 4, dir: 'fineleg' }, { r: 1 }, { r: 0 }, { r: 2 },
+    { r: 1 }, { r: 4, dir: 'thirdman' }, { r: 6, dir: 'squareleg' }, { r: 1 }, { r: 2 }, { r: 0 }
+  ];
+}
+function buildRealModel(match, score, opts) {
+  opts = opts || {};
+  const innings = []; const wormSeries = [];
+  (score.innings || []).forEach(inn => {
+    const cfg = Scoring.configForInnings(inn, opts.settings || psettings(), PNAMES);
+    const state = Scoring.replay(cfg, inn.balls || []);
+    if (inn.endedManually) { state.inningsEnded = true; state.endReason = 'declared'; state.pendingBatterEnd = null; state.pendingBowler = false; }
+    const batCard = Scoring.battingCard(state);
+    const didNotBat = (state.config.battingOrder || []).filter(pid => !batCard.some(b => b.playerId === pid)).map(pid => PNAMES[pid] || pid);
+    const isSO = Scoring.isSuperOverInnings(inn);
+    const series = Charts.overSeries(state);
+    const wagon = WagonWheel.wagonData(state);
+    wagon.byBatter.forEach(b => { b.name = PNAMES[b.playerId] || b.playerId; });
+    innings.push({ battingTeamName: inn.battingTeamId === 'A' ? 'Alpha' : 'Beta',
+      battingTeamColor: '#C2185B', bowlingTeamColor: '#12315E',
+      superOver: isSO, superOverRound: inn.superOverRound || null,
+      summary: Scoring.summary(state), battingCard: batCard, bowlingCard: Scoring.bowlingCard(state),
+      didNotBat, partnerships: Partnerships.computePartnerships(state, PNAMES),
+      bowlingSpells: BowlingSpells.analyseInnings(state, PNAMES),
+      milestones: Milestones.computeInningsMilestones(state, PNAMES, { teamName: 'Alpha' }).events,
+      manhattan: series, wagon, commentary: Commentary.commentaryEntries(state, PNAMES, { teamName: 'Alpha', teamNames: { A: 'Alpha', B: 'Beta' } }) });
+    if (!isSO) {
+      const pts = [{ x: 0, y: 0 }];
+      series.overs.forEach(o => pts.push({ x: o.cumulativeLegalBalls / 6, y: o.cumulativeRuns }));
+      wormSeries.push({ name: inn.battingTeamId, color: '#C2185B', points: pts, wickets: series.wicketFalls.map(w => ({ x: w.oversFloat, y: w.cumulativeRuns })) });
+    }
+  });
+  const impact = Stats.computeMatchImpact(match, score, opts.statsCtx || {});
+  const mvpRows = Pdf.mvpRowsFromRanked(impact.ranked, tid => tid, 12);
+  const xis = ['A', 'B'].map(tid => {
+    const sub = ImpactPlayer.subForTeam(score, tid);
+    const named = ImpactPlayer.namedFor(match, tid);
+    return { teamName: tid, color: '#12315E', players: (match.playingXI[tid] || []).map(pid => PNAMES[pid] || pid),
+      impact: sub ? { name: PNAMES[sub.inId], replacedName: PNAMES[sub.outId], used: true } : (named ? { name: PNAMES[named], replacedName: null, used: false } : null) };
+  });
+  return Pdf.assembleScorecardModel({
+    tournamentName: 'Test Cup', matchTitle: 'Alpha vs Beta', teamAName: 'Alpha', teamBName: 'Beta',
+    teamAColor: '#C2185B', teamBColor: '#12315E', venue: 'Dhaka', date: '2026-12-16', status: match.status,
+    resultText: match.result ? match.result.text : null,
+    mom: match.result && match.result.mom ? { name: PNAMES[match.result.mom.playerId] || match.result.mom.playerId, teamName: 'Alpha', points: match.result.mom.points, auto: true } : null,
+    innings, playingXIs: xis, playerNames: PNAMES,
+    worm: wormSeries.length ? { series: wormSeries, target: opts.wormTarget || null } : null,
+    mvpRows, generatedAt: new Date()
+  });
+}
+function assertPdfOk(model, markers) {
+  const bytes = Pdf.buildScorecardPdf(model);
+  eq(latin1(bytes).slice(0, 8), '%PDF-1.4', 'PDF header');
+  assertXrefValid(bytes);
+  const s = latin1(bytes);
+  (markers || []).forEach(t => ok(s.includes(t), 'missing marker: ' + t));
+  ok(pageCount(bytes) >= 1, 'at least one page');
+  return bytes;
+}
+const matchBase = { id: 'm1', teamAId: 'A', teamBId: 'B', status: 'completed', playingXI: { A: PA.slice(), B: PB.slice() },
+  impactPlayers: { A: 'a9', B: 'b9' }, result: { text: 'Alpha won by 10 runs', mom: { playerId: 'a1', points: 100, auto: true } } };
+
+test('mvpRowsFromRanked maps real flat impact entries (the v9.24.0 regression)', () => {
+  const i1 = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7', 'b6', 'b5', 'b4'], settings: psettings(), seq: seqRich('a') });
+  const impact = Stats.computeMatchImpact(matchBase, { innings: [i1.meta] }, {});
+  ok(impact.ranked.length > 0, 'ranked entries exist');
+  eq(impact.ranked[0].points, undefined, 'ranked entries have no points object (regression shape)');
+  const rows = Pdf.mvpRowsFromRanked(impact.ranked, tid => tid, 12);
+  eq(rows.length, Math.min(12, impact.ranked.length));
+  eq(rows[0].name, impact.ranked[0].name);
+  eq(typeof rows[0].total, 'number', 'total mapped');
+  eq(rows[0].total, impact.ranked[0].total);
+  eq(Pdf.mvpRowsFromRanked(null), null, 'null-safe');
+  eq(Pdf.mvpRowsFromRanked([]), null, 'empty-safe');
+  const sparse = Pdf.mvpRowsFromRanked([{ name: 'X' }, null, { name: 'Y', breakdown: { batting: 5, total: 5 } }]);
+  eq(sparse[2].batting, 5, 'breakdown mirror honoured');
+});
+
+test('rich completed match builds a full PDF with MVP and spells sections', () => {
+  const i1 = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7', 'b6', 'b5', 'b4'], settings: psettings(), seq: seqRich('a') });
+  const target = Scoring.summary(i1.state).runs + 1;
+  const i2 = play({ bat: 'B', bowl: 'A', order: PB, xi: PA, bowler: 'a8', bowlers: ['a8', 'a7', 'a6', 'a5', 'a4'], settings: psettings(), target, seq: seqRich('b') });
+  const model = buildRealModel(matchBase, { innings: [i1.meta, i2.meta] }, { wormTarget: target });
+  ok(model.mvpRows && model.mvpRows.length > 0, 'MVP rows assembled');
+  assertPdfOk(model, ['Impact points', 'MVP table', 'Bowling spells', 'Manhattan', 'Worm', 'Wagon wheels', 'Ball-by-ball commentary', 'Partnerships', 'Playing XIs', 'Alpha Player 1']);
+});
+
+test('impact player, super over, revised target, swap/retired-hurt shapes build', () => {
+  const seq = seqRich('a'); seq.splice(9, 0, { impact: { teamId: 'A', inId: 'a9', outId: 'a8' } });
+  const i1 = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7', 'b6', 'b5', 'b4'], settings: psettings(), seq });
+  const target = Scoring.summary(i1.state).runs + 1;
+  const seq2 = seqRich('b'); seq2.splice(10, 0, { revision: { overs: 3, target: 40 } });
+  const i2 = play({ bat: 'B', bowl: 'A', order: PB, xi: PA, bowler: 'a8', bowlers: ['a8', 'a7', 'a6'], settings: psettings(), target, seq: seq2 });
+  const so = play({ bat: 'B', bowl: 'A', order: ['b1', 'b2', 'b3'], xi: PA, bowler: 'a8', bowlers: ['a8'], settings: psettings({ oversPerInnings: 1 }), target: 7,
+    seq: [{ r: 6 }, { r: 1 }], superOver: true });
+  assertPdfOk(buildRealModel(matchBase, { innings: [i1.meta, i2.meta, so.meta] }, { wormTarget: target }),
+    ['Impact points', 'Super over', 'Playing XIs']);
+  const seq3 = [{ r: 1 }, { swap: true }, { r: 2 }, { w: 'retired hurt' }, { r: 4, in: 'a3' }, { r: 1 }, { w: 'runout', outEnd: 'nonstriker' }, { r: 6, in: 'a4' }, { r: 1 }, { r: 0 }, { r: 4 }, { r: 2 }];
+  const i3 = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7'], settings: psettings(), seq: seq3 });
+  assertPdfOk(buildRealModel(matchBase, { innings: [i3.meta] }, {}), ['Impact points']);
+});
+
+test('zero-ball, upcoming, declared and no-ball/free-hit shapes build', () => {
+  const z = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8'], settings: psettings(), seq: [] });
+  assertPdfOk(buildRealModel(matchBase, { innings: [z.meta] }, {}));
+  assertPdfOk(buildRealModel(Object.assign({}, matchBase, { status: 'upcoming', result: null }), { innings: [] }, {}));
+  const d = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7'], settings: psettings(), seq: [{ r: 4 }, { r: 1 }, { r: 6 }, { r: 2 }], endedManually: true });
+  assertPdfOk(buildRealModel(matchBase, { innings: [d.meta] }, {}));
+  const nb = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7'], settings: psettings(),
+    seq: [{ x: 'noball', xr: 1, r: 2 }, { r: 6 }, { x: 'noball', xr: 1, w: 'runout' }, { r: 1, in: 'a3' }, { x: 'wide', xr: 2 }, { r: 4 }, { r: 0 }, { r: 1 }, { r: 2 }] });
+  assertPdfOk(buildRealModel(matchBase, { innings: [nb.meta] }, {}), ['Impact points']);
+});
+
+test('legacy balls without shotDirection and Bangla names still build', () => {
+  const seq = seqRich('a').map(s => { const c = Object.assign({}, s); delete c.dir; return c; });
+  const i1 = play({ bat: 'A', bowl: 'B', order: PA, xi: PB, bowler: 'b8', bowlers: ['b8', 'b7', 'b6', 'b5', 'b4'], settings: psettings(), seq });
+  i1.meta.balls.forEach(b => { delete b.shotDirection; });
+  const saved = PNAMES.a1; PNAMES.a1 = 'সাকিব আল হাসান';
+  try {
+    assertPdfOk(buildRealModel(matchBase, { innings: [i1.meta] }, {}), ['Impact points', 'Man of the Match']);
+  } finally { PNAMES.a1 = saved; }
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -51,8 +51,15 @@
     if (u) Storage.logActivity(u.id, 'logout', u.username + ' logged out');
   }
 
-  /* Admin user management (UI gates these behind can('users.manage')). */
+  /* User management (admin: everyone; moderator: own branch).
+   * The same Permissions helpers the server enforces run here so
+   * local mode behaves identically. */
+  function perms() { return global.Permissions || null; }
   function createUser(actor, data) {
+    var P = perms();
+    if (!P || !P.canManageUsers(actor)) return { ok: false, error: 'Not allowed.' };
+    var role = P.normalizeAccountRole(data.role);
+    if (!P.canCreateRole(actor, role)) return { ok: false, error: 'Moderators cannot create admin accounts.' };
     var username = String(data.username || '').trim();
     if (!username) return { ok: false, error: 'Username is required.' };
     if (findByUsername(username)) return { ok: false, error: 'Username already exists.' };
@@ -60,23 +67,44 @@
     var user = { id: Storage.uid('u'), username: username,
       displayName: String(data.displayName || username).trim() || username,
       passwordHash: Storage.hashPassword(data.password),
-      role: data.role === 'admin' ? 'admin' : 'user', active: true, createdAt: Storage.nowISO() };
+      role: role, parentId: actor ? actor.id : null, active: true, createdAt: Storage.nowISO() };
     var users = Storage.loadUsers(); users.push(user); Storage.saveUsers(users);
     Storage.logActivity(actor && actor.id, 'user.create', 'Created user ' + username);
     return { ok: true, user: user };
   }
   function updateUser(actor, userId, patch) {
+    var P = perms();
+    if (!P || !P.canManageUsers(actor)) return { ok: false, error: 'Not allowed.' };
     var users = Storage.loadUsers();
     var i = users.findIndex(function (u) { return u.id === userId; });
     if (i === -1) return { ok: false, error: 'User not found.' };
+    if (!P.canManageUserTarget(actor, users[i], users)) {
+      return { ok: false, error: 'You can only manage users in your own branch.' };
+    }
+    if (patch.role != null && !P.canCreateRole(actor, patch.role)) {
+      return { ok: false, error: 'Moderators cannot grant the admin role.' };
+    }
+    if (P.wouldRemoveLastAdmin(users[i], patch, users)) {
+      return { ok: false, error: 'Cannot demote or deactivate the last active admin.' };
+    }
     if (patch.displayName != null) users[i].displayName = String(patch.displayName).trim() || users[i].displayName;
-    if (patch.role != null) users[i].role = patch.role === 'admin' ? 'admin' : 'user';
+    if (patch.role != null) users[i].role = P.normalizeAccountRole(patch.role);
     if (patch.active != null) users[i].active = !!patch.active;
     Storage.saveUsers(users);
     Storage.logActivity(actor && actor.id, 'user.update', 'Updated user ' + users[i].username);
     return { ok: true, user: users[i] };
   }
   function resetPassword(actor, userId, newPassword) {
+    var P = perms();
+    // Own-password changes go through changeOwnPassword; resetting
+    // someone else's password needs branch manage rights.
+    if (!actor || actor.id !== userId) {
+      var all = Storage.loadUsers();
+      var target = all.filter(function (u) { return u.id === userId; })[0];
+      if (!P || !target || !P.canManageUserTarget(actor, target, all)) {
+        return { ok: false, error: 'You can only reset passwords for users in your own branch.' };
+      }
+    }
     if (!newPassword || String(newPassword).length < 6) return { ok: false, error: 'Password must be at least 6 characters.' };
     var users = Storage.loadUsers();
     var i = users.findIndex(function (u) { return u.id === userId; });
@@ -87,10 +115,20 @@
     return { ok: true };
   }
   function deleteUser(actor, userId) {
+    var P = perms();
+    if (!P || !P.canManageUsers(actor)) return { ok: false, error: 'Not allowed.' };
     var users = Storage.loadUsers();
     var target = users.filter(function (u) { return u.id === userId; })[0];
     if (!target) return { ok: false, error: 'User not found.' };
     if (actor && actor.id === userId) return { ok: false, error: 'You cannot delete your own account.' };
+    if (!P.canManageUserTarget(actor, target, users)) {
+      return { ok: false, error: 'You can only delete users in your own branch.' };
+    }
+    if (!P.canDeleteUserTarget(actor, target, users)) {
+      return { ok: false, error: 'Cannot delete the last active admin.' };
+    }
+    // Re-parent children to the deleted user's parent.
+    users.forEach(function (u) { if (u.parentId === userId) u.parentId = target.parentId || null; });
     Storage.saveUsers(users.filter(function (u) { return u.id !== userId; }));
     Storage.logActivity(actor && actor.id, 'user.delete', 'Deleted user ' + target.username);
     return { ok: true };

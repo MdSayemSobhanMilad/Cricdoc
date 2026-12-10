@@ -76,6 +76,8 @@
     check: '<path d="M4.5 12.5l5 5L19.5 7"/>',
     lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/>',
+    shield: '<path d="M12 3l7 2.5V11c0 4.6-3 7.8-7 9.5C8 18.8 5 15.6 5 11V5.5L12 3z"/><path d="M9 11.5l2.2 2.2L15.5 9.5"/>',
+    filter: '<path d="M4 5h16l-6.2 7.2V19l-3.6-2v-4.8L4 5z"/>',
     layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>'
   };
 

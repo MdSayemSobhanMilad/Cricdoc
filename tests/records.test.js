@@ -284,9 +284,69 @@ test('app wires nav, route, records page and preload', () => {
   has(app, "navLink('#/records', T('nav.records'), 'records')");
   has(app, "seg[0] === 'records'");
   has(app, 'function viewRecords(app)');
-  has(app, 'function loadRecords(app)');
+  has(app, 'function loadRecords(app, filter)');
   has(app, 'Records.computeRecords');
   has(app, 'record-holders');
+});
+
+test('category groups cover every category exactly once', () => {
+  const grouped = Records.CATEGORIES.map(c => c.group);
+  ok(grouped.every(g => ['batting', 'bowling', 'team'].indexOf(g) !== -1), 'known groups');
+  eq(Records.CATEGORY_GROUPS.map(g => g.id).join(','), 'all,batting,bowling,team');
+});
+
+test('tournament filter recomputes over that source only', () => {
+  const other = { id: 't2', name: 'Other Cup', tournament: { id: 't2', name: 'Other Cup',
+    teams: [{ id: 'G', name: 'Gamma' }, { id: 'B', name: 'Beta' }], players: [] }, matches: [] };
+  const all = Records.computeRecords([source, other], scores, { settings });
+  eq(all.completedMatches, 3);
+  const onlyT2 = Records.computeRecords([source, other], scores, { settings, filter: { sourceId: 't2' } });
+  eq(onlyT2.completedMatches, 0, 'empty tournament yields no records');
+  eq(onlyT2.holders.highestScore, null);
+  const onlyT1 = Records.computeRecords([source, other], scores, { settings, filter: { sourceId: 't1' } });
+  eq(onlyT1.holders.highestScore.runs, 100);
+  eq(onlyT1.filter.sourceId, 't1', 'filter echoed');
+});
+
+test('team filter scopes batting and bowling records to that team', () => {
+  const beta = Records.computeRecords([source], scores, { settings, filter: { teamKey: 'beta' } });
+  eq(beta.completedMatches, 3, 'all matches involve Beta');
+  eq(beta.holders.highestScore.name, 'B1', 'only Beta batters rank');
+  eq(beta.holders.highestScore.runs, 52);
+  eq(beta.holders.highestTeamTotal.teamName, 'Beta');
+  eq(beta.holders.highestTeamTotal.runs, 52, 'Beta totals only');
+  ok(beta.holders.bestBowling.teamName === 'Beta', 'only Beta bowlers rank');
+  const alpha = Records.computeRecords([source], scores, { settings, filter: { teamKey: 'alpha' } });
+  eq(alpha.holders.highestScore.runs, 100);
+  eq(alpha.holders.bestBowling.name, 'Hasan', 'Alpha bowler still ranks');
+  const none = Records.computeRecords([source], scores, { settings, filter: { teamKey: 'gamma' } });
+  eq(none.completedMatches, 0, 'team in no match yields empty book');
+});
+
+test('player search filters player lists but not team records', () => {
+  const karim = Records.computeRecords([source], scores, { settings, filter: { playerQuery: 'kar' } });
+  ok(karim.lists.individualScores.every(e => e.name === 'Karim'), 'only Karim scores');
+  eq(karim.holders.mostSixesOverall.name, 'Karim');
+  eq(karim.holders.highestTeamTotal.runs, 100, 'team records unaffected');
+  eq(karim.counts.fifties, 2, 'Karim fifties counted (100 and 53*)');
+  const nobody = Records.computeRecords([source], scores, { settings, filter: { playerQuery: 'zzz' } });
+  eq(nobody.holders.highestScore, null);
+  eq(nobody.holders.highestTeamTotal.runs, 100, 'team holder still set');
+});
+
+test('teamOptions lists normalized team choices', () => {
+  const opts = Records.teamOptions([source]);
+  eq(opts.map(o => o.key).join(','), 'alpha,beta');
+  eq(opts[0].name, 'Alpha');
+  ok(Records.filterActive({ teamKey: 'beta' }));
+  ok(!Records.filterActive({}));
+  ok(!Records.filterActive(null));
+});
+
+test('tournamentRecords ignores a stray sourceId filter', () => {
+  const tr = Records.tournamentRecords(source.tournament, source.matches, scores,
+    { settings, filter: { sourceId: 'nope', playerQuery: 'karim' } });
+  eq(tr.holders.highestScore.runs, 100, 'source filter stripped, player filter kept');
 });
 
 test('Stats tab and player profile surface records', () => {
@@ -307,7 +367,7 @@ test('styles use hub tokens for record cards and top rows', () => {
 
 test('version, docs and test script are bumped together', () => {
   const pkg = JSON.parse(read('package.json'));
-  eq(pkg.version, '9.27.0');
+  eq(pkg.version, '9.28.0');
   has(pkg.scripts.test, 'tests/records.test.js');
   const readme = read('README.md');
   has(readme, "**What's new in v9.21.0:**");
@@ -315,7 +375,7 @@ test('version, docs and test script are bumped together', () => {
   const srs = read('docs/SRS.md');
   has(srs, 'FR-STA-20');
   has(srs, 'FR-STA-22');
-  has(srs, '| Document version | 2.26.0 |');
+  has(srs, '| Document version | 2.27.0 |');
   has(srs, 'v9.21.0');
 });
 

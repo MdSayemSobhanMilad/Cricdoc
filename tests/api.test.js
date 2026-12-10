@@ -275,11 +275,106 @@ function scoreData(matchId, balls) {
   r = await call(H.postActivity, { user: coowner2, body: { action: 'score.ball', details: 'Ball recorded' } });
   check('client activity stamped with caller', r.status === 200 && r.json.entry.userId === coowner2.id);
   r = await call(H.getActivity, { user: coowner2 });
-  check('activity list admin-only', r.status === 403);
+  check('regular user sees own activity only (scoped)',
+    r.status === 200 &&
+    r.json.activity.some(function (e) { return e.action === 'score.ball' && e.userId === coowner2.id; }) &&
+    !r.json.activity.some(function (e) { return e.action === 'user.create'; }));
   r = await call(H.getActivity, { user: admin });
   check('admin sees activity incl. server-logged entries',
     r.json.activity.some(function (e) { return e.action === 'user.create'; }) &&
     r.json.activity.some(function (e) { return e.action === 'score.ball'; }));
+  r = await call(H.getActivity, {});
+  check('activity requires login', r.status === 401);
+
+  section('Moderator branches');
+  // admin -> mod1 (moderator) -> modchild (moderator) -> leaf (user);
+  // admin -> other1 (user, different branch).
+  r = await call(H.createUser, { user: admin, body: { username: 'mod1', password: 'modpass1', role: 'moderator' } });
+  check('admin creates moderator', r.status === 200 && r.json.user.role === 'moderator' && r.json.user.parentId === admin.id);
+  var mod1 = await db.getUserByUsername('mod1');
+  mod1.branchIds = [mod1.id];
+  r = await call(H.createUser, { user: mod1, body: { username: 'eviladmin', password: 'evilpass', role: 'admin' } });
+  check('moderator cannot create admin', r.status === 403);
+  r = await call(H.createUser, { user: mod1, body: { username: 'modchild', password: 'childpass', role: 'moderator' } });
+  check('moderator creates moderator child', r.status === 200 && r.json.user.parentId === mod1.id);
+  var modchild = await db.getUserByUsername('modchild');
+  r = await call(H.createUser, { user: modchild, body: { username: 'leaf1', password: 'leafpass', role: 'user' } });
+  check('child moderator creates user', r.status === 200 && r.json.user.parentId === modchild.id);
+  var leaf = await db.getUserByUsername('leaf1');
+  r = await call(H.createUser, { user: admin, body: { username: 'other1', password: 'otherpass', role: 'user' } });
+  var other1 = await db.getUserByUsername('other1');
+  mod1 = await db.getUserById(mod1.id);
+  mod1.branchIds = [mod1.id, modchild.id, leaf.id];
+  modchild.branchIds = [modchild.id, leaf.id];
+  r = await call(H.login, { body: { username: 'mod1', password: 'modpass1' } });
+  check('moderator login carries branchIds', r.status === 200 && Array.isArray(r.json.user.branchIds) &&
+    r.json.user.branchIds.indexOf(leaf.id) !== -1 && r.json.user.parentId === admin.id);
+  var modFromToken = await Auth.userFromHeaders(db, { authorization: 'Bearer ' + r.json.token });
+  check('token resolution attaches branchIds', !!modFromToken && modFromToken.branchIds.indexOf(modchild.id) !== -1);
+
+  r = await call(H.state, { user: mod1 });
+  var modSeenIds = r.json.users.map(function (u) { return u.id; });
+  check('moderator state lists branch users only',
+    modSeenIds.indexOf(leaf.id) !== -1 && modSeenIds.indexOf(modchild.id) !== -1 &&
+    modSeenIds.indexOf(other1.id) === -1 && modSeenIds.indexOf(admin.id) === -1);
+  r = await call(H.state, { user: admin });
+  check('admin state lists all users', r.json.users.some(function (u) { return u.id === other1.id; }));
+
+  r = await call(H.deleteUser, { user: modchild, params: { id: mod1.id } });
+  check('child moderator cannot delete parent moderator', r.status === 403);
+  r = await call(H.deleteUser, { user: mod1, params: { id: admin.id } });
+  check('moderator cannot delete ancestor admin', r.status === 403);
+  r = await call(H.deleteUser, { user: mod1, params: { id: other1.id } });
+  check('moderator cannot delete other-branch user', r.status === 403);
+  r = await call(H.updateUser, { user: mod1, params: { id: leaf.id }, body: { role: 'admin' } });
+  check('moderator cannot promote to admin', r.status === 403);
+  r = await call(H.updateUser, { user: mod1, params: { id: leaf.id }, body: { displayName: 'Leaf One' } });
+  check('moderator edits branch descendant', r.status === 200 && r.json.user.displayName === 'Leaf One');
+  r = await call(H.updateUser, { user: mod1, params: { id: mod1.id }, body: { displayName: 'Self Edit' } });
+  check('moderator cannot manage self via users endpoint', r.status === 403);
+
+  // Branch content: leaf owns a private tournament; mod1 (branch
+  // admin) can view/edit it; other1 cannot even see it.
+  r = await call(H.putTournament, { user: leaf, params: { id: 't_leaf' }, body: { data: tournamentData('t_leaf', 'Leaf Cup', 'private') } });
+  check('leaf creates private tournament', r.status === 200);
+  r = await call(H.state, { user: mod1 });
+  check('branch admin sees branch private tournament', r.json.tournaments.some(function (t) { return t.id === 't_leaf'; }));
+  r = await call(H.state, { user: other1 });
+  check('other branch cannot see private tournament', !r.json.tournaments.some(function (t) { return t.id === 't_leaf'; }));
+  var leafT = (await db.getTournament('t_leaf')).data;
+  leafT.name = 'Leaf Cup Renamed';
+  r = await call(H.putTournament, { user: mod1, params: { id: 't_leaf' }, body: { data: leafT } });
+  check('branch admin edits branch tournament', r.status === 200);
+  r = await call(H.putTournament, { user: other1, params: { id: 't_leaf' }, body: { data: leafT } });
+  check('other branch cannot edit branch tournament', r.status === 403);
+  r = await call(H.postAssignment, { user: mod1, params: { id: 't_leaf' }, body: { userId: other1.id, role: 'scorer' } });
+  check('moderator cannot assign outside branch', r.status === 403);
+  r = await call(H.postAssignment, { user: mod1, params: { id: 't_leaf' }, body: { userId: modchild.id, role: 'scorer' } });
+  check('moderator assigns branch user', r.status === 200);
+  r = await call(H.putSettings, { user: mod1, body: { data: {} } });
+  check('moderator cannot change global settings', r.status === 403);
+
+  // Activity scoping: leaf posts; mod1 sees it, other1 does not.
+  r = await call(H.postActivity, { user: leaf, body: { action: 'score.ball', details: 'Leaf ball' } });
+  check('leaf activity posted', r.status === 200);
+  r = await call(H.getActivity, { user: mod1 });
+  check('parent sees child activity', r.json.activity.some(function (e) { return e.userId === leaf.id; }));
+  r = await call(H.getActivity, { user: other1 });
+  check('other branch does not see leaf activity', !r.json.activity.some(function (e) { return e.userId === leaf.id; }));
+  r = await call(H.getActivity, { user: leaf });
+  check('leaf sees own activity, not parent user.create entries',
+    r.json.activity.some(function (e) { return e.userId === leaf.id; }) &&
+    !r.json.activity.some(function (e) { return e.action === 'user.create' && e.userId === admin.id; }));
+
+  // Delete re-parents children: delete modchild -> leaf's parent becomes mod1.
+  r = await call(H.deleteUser, { user: mod1, params: { id: modchild.id } });
+  check('moderator deletes branch moderator', r.status === 200);
+  var leafAfter = await db.getUserById(leaf.id);
+  check('children re-parented on delete', leafAfter.parentId === mod1.id);
+  r = await call(H.deleteUser, { user: admin, params: { id: admin.id } });
+  check('last admin self-delete still blocked', r.status === 400);
+  r = await call(H.updateUser, { user: admin, params: { id: admin.id }, body: { role: 'user' } });
+  check('cannot demote last active admin', r.status === 400);
 
   section('Co-owner delete (final)');
   r = await call(H.deleteTournament, { user: coowner2, params: { id: 't_1' } });

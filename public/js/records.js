@@ -125,6 +125,14 @@
   function computeRecords(sources, scoresByMatchId, ctx) {
     ctx = ctx || {};
     scoresByMatchId = scoresByMatchId || {};
+    // Optional filters (v9.28.0): { sourceId, teamKey, playerQuery }.
+    // sourceId restricts to one tournament source; teamKey keeps
+    // only records involving that team (its batting records from
+    // innings it batted, its bowling records from innings it
+    // bowled, its team totals); playerQuery narrows player lists
+    // by normalized name. Holders and counts always reflect the
+    // filtered set, because filtering happens before ranking.
+    var filter = normalizeFilter(ctx.filter);
     var teamTotals = [], lowestTotals = [], scoresList = [], bowlingList = [];
     var fifties = [], hundreds = [], sixesInnings = [], foursInnings = [], teamSixes = [];
     var overall = {}; // playerKey -> aggregate
@@ -134,6 +142,7 @@
     (sources || []).forEach(function (source) {
       var tournament = (source && source.tournament) || {};
       var sourceId = source && source.id != null ? String(source.id) : '';
+      if (filter.sourceId && sourceId !== filter.sourceId) return;
       var sourceName = (source && source.name) || tournament.name || sourceId;
       var playerNames = {}, teamNames = {}, knownPlayer = {}, knownTeam = {};
       (tournament.players || []).forEach(function (pl) { playerNames[pl.id] = pl.name; knownPlayer[pl.id] = true; });
@@ -150,6 +159,8 @@
 
       matches.forEach(function (m) {
         if (m.status !== 'completed') return;
+        if (filter.teamKey && teamKeyOf(m.teamAId) !== filter.teamKey &&
+            teamKeyOf(m.teamBId) !== filter.teamKey) return;
         completedMatches++;
         var settings = effectiveSettings(m, ctx, tournament);
         var score = scoresByMatchId[m.id] || null;
@@ -162,6 +173,7 @@
         if (!score || !score.innings || !score.innings.length) {
           // Fallback: stored innings summaries feed team totals only.
           ((m.result && m.result.innings) || []).forEach(function (inn) {
+            if (filter.teamKey && teamKeyOf(inn.teamId) !== filter.teamKey) return;
             inningsCounted++;
             teamTotals.push(Object.assign({}, base, {
               teamKey: teamKeyOf(inn.teamId), teamName: teamNameOf(inn.teamId),
@@ -176,10 +188,13 @@
 
         score.innings.forEach(function (inn) {
           if (Scoring.isSuperOverInnings(inn)) return;
-          inningsCounted++;
           var st = inningsState(m, inn, settings, playerNames);
           var sum = Scoring.summary(st);
           var batKey = teamKeyOf(inn.battingTeamId), bowlKey = teamKeyOf(inn.bowlingTeamId);
+          var batIn = !filter.teamKey || batKey === filter.teamKey;
+          var bowlIn = !filter.teamKey || bowlKey === filter.teamKey;
+          if (!batIn && !bowlIn) return;
+          inningsCounted++;
           var batName = teamNameOf(inn.battingTeamId), bowlName = teamNameOf(inn.bowlingTeamId);
           var innSixes = 0, innFours = 0;
           Object.keys(st.batting).forEach(function (pid) {
@@ -187,7 +202,7 @@
             if (b.batted) { innSixes += b.sixes; innFours += b.fours; }
           });
 
-          if (st.inningsEnded) {
+          if (batIn && st.inningsEnded) {
             var total = Object.assign({}, base, {
               teamKey: batKey, teamName: batName, opponentName: bowlName,
               runs: sum.runs, wickets: sum.wickets, legalBalls: sum.legalBalls,
@@ -197,7 +212,7 @@
             teamTotals.push(total);
             if (st.endReason !== 'target') lowestTotals.push(total);
           }
-          if (innSixes > 0) {
+          if (batIn && innSixes > 0) {
             teamSixes.push(Object.assign({}, base, {
               teamKey: batKey, teamName: batName, opponentName: bowlName,
               sixes: innSixes, fours: innFours, runs: sum.runs, wickets: sum.wickets,
@@ -206,6 +221,7 @@
 
           var marks = fastestMarks(st);
           Object.keys(st.batting).forEach(function (pid) {
+            if (!batIn) return;
             var b = st.batting[pid];
             if (!b.batted) return;
             var entry = Object.assign({}, base, {
@@ -235,6 +251,7 @@
           });
 
           Object.keys(st.bowling).forEach(function (pid) {
+            if (!bowlIn) return;
             var bw = st.bowling[pid];
             var bowled = (inn.balls || []).some(function (x) { return x && x.bowlerId === pid; });
             if (!bowled) return;
@@ -249,6 +266,26 @@
         });
       });
     });
+
+    // Player search narrows the player lists (team records are
+    // unaffected). Applied before ranking so holders reflect it.
+    if (filter.playerQuery) {
+      var pq = filter.playerQuery;
+      function playerMatches(e) { return normalizeName(e.name).indexOf(pq) !== -1; }
+      scoresList = scoresList.filter(playerMatches);
+      bowlingList = bowlingList.filter(playerMatches);
+      fifties = fifties.filter(playerMatches);
+      hundreds = hundreds.filter(playerMatches);
+      sixesInnings = sixesInnings.filter(playerMatches);
+      foursInnings = foursInnings.filter(playerMatches);
+      Object.keys(overall).forEach(function (k) {
+        if (normalizeName(overall[k].name).indexOf(pq) === -1) delete overall[k];
+      });
+      // Headline counts describe the filtered set too.
+      counts.fifties = fifties.length;
+      counts.hundreds = hundreds.length;
+      counts.fiveFors = bowlingList.filter(function (e) { return e.wickets >= 5; }).length;
+    }
 
     teamTotals.sort(function (a, b) {
       if (b.runs !== a.runs) return b.runs - a.runs;
@@ -329,28 +366,65 @@
       mostSixesOverall: holder(lists.sixesOverall) };
     counts.inningsCounted = inningsCounted;
     return { holders: holders, lists: lists, counts: counts,
-      completedMatches: completedMatches, totalMatches: totalMatches };
+      completedMatches: completedMatches, totalMatches: totalMatches, filter: filter };
+  }
+
+  function normalizeFilter(f) {
+    f = f || {};
+    return {
+      sourceId: f.sourceId ? String(f.sourceId) : null,
+      teamKey: f.teamKey ? String(f.teamKey) : null,
+      playerQuery: f.playerQuery ? normalizeName(f.playerQuery) : null
+    };
+  }
+  function filterActive(f) {
+    f = normalizeFilter(f);
+    return !!(f.sourceId || f.teamKey || f.playerQuery);
+  }
+  // Team choices for the filter UI: every team (by normalized
+  // name) appearing in the sources, sorted by display name.
+  function teamOptions(sources) {
+    var byKey = {};
+    (sources || []).forEach(function (source) {
+      var tournament = (source && source.tournament) || {};
+      (tournament.teams || []).forEach(function (t) {
+        var key = normalizeName(t.name);
+        if (key && !byKey[key]) byKey[key] = { key: key, name: displayVariant(t.name) };
+      });
+    });
+    return Object.keys(byKey).map(function (k) { return byKey[k]; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
   // One tournament's record book (Stats-tab card).
   function tournamentRecords(tournament, matches, scoresByMatchId, ctx) {
     tournament = tournament || {};
+    ctx = Object.assign({}, ctx || {});
+    // The source filter belongs to the all-time page; a single
+    // tournament's book is already scoped to its source.
+    if (ctx.filter) ctx.filter = Object.assign({}, ctx.filter, { sourceId: null });
     return computeRecords(
       [{ id: tournament.id || '', name: tournament.name || '', tournament: tournament, matches: matches || [] }],
       scoresByMatchId, ctx);
   }
 
+  var CATEGORY_GROUPS = [
+    { id: 'all', title: 'All categories' },
+    { id: 'batting', title: 'Batting' },
+    { id: 'bowling', title: 'Bowling' },
+    { id: 'team', title: 'Team' }
+  ];
   var CATEGORIES = [
-    { id: 'highestTeamTotal', list: 'teamTotals', icon: 'stadium', title: 'Highest team total', kind: 'team' },
-    { id: 'highestScore', list: 'individualScores', icon: 'bat', title: 'Highest individual score', kind: 'player' },
-    { id: 'bestBowling', list: 'bowlingFigures', icon: 'target', title: 'Best bowling figures', kind: 'player' },
-    { id: 'fastestFifty', list: 'fastestFifties', icon: 'bolt', title: 'Fastest fifty', kind: 'player' },
-    { id: 'fastestHundred', list: 'fastestHundreds', icon: 'hundred', title: 'Fastest hundred', kind: 'player' },
-    { id: 'mostSixesInnings', list: 'sixesInnings', icon: 'rocket', title: 'Most sixes in an innings', kind: 'player' },
-    { id: 'mostSixesOverall', list: 'sixesOverall', icon: 'crown', title: 'Most sixes overall', kind: 'overall' },
-    { id: 'mostFoursInnings', list: 'foursInnings', icon: 'target', title: 'Most fours in an innings', kind: 'player' },
-    { id: 'mostTeamSixes', list: 'teamSixes', icon: 'burst', title: 'Most sixes by a team in an innings', kind: 'team' },
-    { id: 'lowestTeamTotal', list: 'lowestTeamTotals', icon: 'chartDown', title: 'Lowest completed total', kind: 'team' }
+    { id: 'highestTeamTotal', list: 'teamTotals', icon: 'stadium', title: 'Highest team total', kind: 'team', group: 'team' },
+    { id: 'highestScore', list: 'individualScores', icon: 'bat', title: 'Highest individual score', kind: 'player', group: 'batting' },
+    { id: 'bestBowling', list: 'bowlingFigures', icon: 'target', title: 'Best bowling figures', kind: 'player', group: 'bowling' },
+    { id: 'fastestFifty', list: 'fastestFifties', icon: 'bolt', title: 'Fastest fifty', kind: 'player', group: 'batting' },
+    { id: 'fastestHundred', list: 'fastestHundreds', icon: 'hundred', title: 'Fastest hundred', kind: 'player', group: 'batting' },
+    { id: 'mostSixesInnings', list: 'sixesInnings', icon: 'rocket', title: 'Most sixes in an innings', kind: 'player', group: 'batting' },
+    { id: 'mostSixesOverall', list: 'sixesOverall', icon: 'crown', title: 'Most sixes overall', kind: 'overall', group: 'batting' },
+    { id: 'mostFoursInnings', list: 'foursInnings', icon: 'target', title: 'Most fours in an innings', kind: 'player', group: 'batting' },
+    { id: 'mostTeamSixes', list: 'teamSixes', icon: 'burst', title: 'Most sixes by a team in an innings', kind: 'team', group: 'team' },
+    { id: 'lowestTeamTotal', list: 'lowestTeamTotals', icon: 'chartDown', title: 'Lowest completed total', kind: 'team', group: 'team' }
   ];
 
   function categoryById(id) {
@@ -405,9 +479,11 @@
 
   var api = { computeRecords: computeRecords, tournamentRecords: tournamentRecords,
     fastestMarks: fastestMarks, normalizeName: normalizeName,
+    normalizeFilter: normalizeFilter, filterActive: filterActive,
+    teamOptions: teamOptions,
     recordsForPlayer: recordsForPlayer, figureOf: figureOf,
     holderNameOf: holderNameOf, categoryById: categoryById,
-    CATEGORIES: CATEGORIES, LIST_LIMIT: LIST_LIMIT,
+    CATEGORIES: CATEGORIES, CATEGORY_GROUPS: CATEGORY_GROUPS, LIST_LIMIT: LIST_LIMIT,
     IDENTITY_NOTE: IDENTITY_NOTE, RULES_NOTE: RULES_NOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Records = api;
