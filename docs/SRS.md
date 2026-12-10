@@ -782,4 +782,4 @@ The same project runs on your own VPS (Ubuntu 22.04/24.04) as a Next.js producti
 Data lives in your own MySQL, so all devices share live scores with no third-party service or usage limits. Backups: daily `mysqldump` cron (7-day retention; restore by piping the dump into `mysql`) plus in-app JSON export (Admin → Data). Updates: `git pull && npm install && npm run build && pm2 restart cricdoc` (the build step is required — `npm start` serves the compiled `.next/` output). `CRICKET_DB=memory` runs a database-free demo whose data is lost on restart. Troubleshooting covers PM2/Apache logs (`/var/log/apache2/error.log`), proxy-module 502/503s, `configtest` errors, missing `DATABASE_URL`, MySQL service status, access-denied (user/host mismatch), unknown-database errors, and port conflicts.
 
 
-*End of SRS v2.25.0.*
+*End of SRS v2.27.0.*
