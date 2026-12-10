@@ -21,7 +21,7 @@
   var Backend = window.Backend;
   var Storage = Backend.storage, Auth = Backend.auth, Permissions = window.Permissions,
       Settings = window.Settings, Scoring = window.Scoring, Points = window.Points,
-      Hub = window.Hub,
+      Hub = window.Hub, TeamColors = window.TeamColors,
       Stats = window.Stats, Career = window.Career, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
   var can = Permissions.can;
   var renderToken = 0;          // guards async score loads against stale renders
@@ -235,7 +235,10 @@
         var didNotBat = (inn.battingOrder || []).filter(function (pid) {
           return !batCard.some(function (b) { return b.playerId === pid; });
         }).map(function (pid) { return playerName(t, pid); });
+        var bowlTeamId = inn.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
         innings.push({ battingTeamName: teamName(t, inn.battingTeamId),
+          battingTeamColor: teamColor(t, inn.battingTeamId),
+          bowlingTeamColor: teamColor(t, bowlTeamId),
           superOver: Scoring.isSuperOverInnings(inn), superOverRound: inn.superOverRound || null,
           summary: Scoring.summary(state), battingCard: batCard,
           bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat });
@@ -251,13 +254,14 @@
     var xis = null;
     if (m.teamAId && m.teamBId && m.playingXI && (m.playingXI[m.teamAId] || m.playingXI[m.teamBId])) {
       xis = [m.teamAId, m.teamBId].map(function (tid) {
-        return { teamName: teamName(t, tid),
+        return { teamName: teamName(t, tid), color: teamColor(t, tid),
           players: (m.playingXI[tid] || []).map(function (pid) { return playerName(t, pid); }) };
       });
     }
     return Pdf.assembleScorecardModel({
       tournamentName: t.name, matchTitle: matchTitle(t, m),
       teamAName: teamName(t, m.teamAId), teamBName: teamName(t, m.teamBId),
+      teamAColor: teamColor(t, m.teamAId), teamBColor: teamColor(t, m.teamBId),
       venue: m.venue || '', date: (m.date || '') + (schedTime(m) ? ' · ' + schedTime(m) : ''), status: m.status,
       resultText: m.result ? m.result.text : null, mom: mom,
       innings: innings, playingXIs: xis, playerNames: playerNamesMap(t),
@@ -410,7 +414,7 @@
     var detail = entry ? entry.detail : ((mom.breakdown && mom.breakdown.detail) || []);
     var teamId = entry ? entry.teamId : null;
     var html = '<div class="card"><h2>🏆 Man of the Match</h2>' +
-      '<p><strong>' + esc(playerName(t, mom.playerId)) + '</strong>' +
+      '<p>' + playerAvatarFor(t, mom.playerId, null, 'lg') + '<strong>' + esc(playerName(t, mom.playerId)) + '</strong>' +
       (teamId ? ' (' + esc(teamName(t, teamId)) + ')' : '') + ' — ' + pts + ' pts ' +
       '<span class="badge">' + (mom.auto === false ? 'organizer pick' : 'auto pick') + '</span></p>' +
       (detail.length ? '<p class="small">' + detail.map(esc).join(' · ') + '</p>' : '');
@@ -418,7 +422,7 @@
       html += '<h3>Top impact</h3><div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th>' +
         '<th class="num">Bat</th><th class="num">Bowl</th><th class="num">Field</th><th class="num">Bonus</th><th class="num">Total</th></tr></thead><tbody>' +
         impact.ranked.slice(0, 3).map(function (r) {
-          return '<tr' + (r.playerId === mom.playerId ? ' class="striker-row"' : '') + '><td>' + esc(r.name) + '</td>' +
+          return '<tr' + (r.playerId === mom.playerId ? ' class="striker-row"' : '') + '><td>' + playerAvatarFor(t, r.playerId, r.name, 'sm') + esc(r.name) + '</td>' +
             '<td>' + esc(r.teamName || '—') + '</td><td class="num">' + r.batting + '</td><td class="num">' + r.bowling + '</td>' +
             '<td class="num">' + r.fielding + '</td><td class="num">' + r.bonus + '</td><td class="num"><strong>' + r.total + '</strong></td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -607,10 +611,66 @@
   }
 
   /* ---------- hub design components (v9.13.0) ---------- */
+  /* ---------- team colours + player avatars (v9.20.0) ---------- */
+  function teamColorMap(t) { return TeamColors.assignColors((t && t.teams) || []); }
+  function teamColor(t, teamId) {
+    if (!teamId) return TeamColors.fallbackColor('TBD');
+    return TeamColors.colorForTeamId((t && t.teams) || [], teamId);
+  }
+  function playerTeamColor(t, playerId) {
+    var p = ((t && t.players) || []).filter(function (x) { return x.id === playerId; })[0];
+    return p ? teamColor(t, p.teamId) : TeamColors.fallbackColor(playerName(t, playerId));
+  }
+  function avatarStyle(bg) {
+    return ' style="background:' + bg + ';color:' + TeamColors.textOn(bg) + '"';
+  }
   function teamAvatar(t, teamId, small) {
     var name = teamName(t, teamId);
-    return '<span class="team-avatar' + (small ? ' team-avatar-sm' : '') + '" aria-hidden="true">' +
+    return '<span class="team-avatar' + (small ? ' team-avatar-sm' : '') + '"' +
+      avatarStyle(teamColor(t, teamId)) + ' aria-hidden="true">' +
       esc(Hub.teamInitials(name)) + '</span>';
+  }
+  function playerAvatarHTML(name, bg, size) {
+    var av = TeamColors.avatarForPlayer(name, bg);
+    var cls = 'player-avatar' + (size === 'sm' ? ' player-avatar-sm' : size === 'lg' ? ' player-avatar-lg' : '');
+    return '<span class="' + cls + '"' + avatarStyle(av.bg) + ' aria-hidden="true">' + esc(av.initials) + '</span>';
+  }
+  function playerAvatarFor(t, playerId, name, size) {
+    return playerAvatarHTML(name || playerName(t, playerId), playerTeamColor(t, playerId), size || 'sm');
+  }
+  // Avatar + career-linked name, for stats tables.
+  function playerCellHTML(t, playerId, name) {
+    return playerAvatarFor(t, playerId, name, 'sm') + careerLink(t, playerId, name);
+  }
+  // Colour picker for one team: palette swatches, a custom colour
+  // input, and Auto (clear the explicit colour). `scope` namespaces
+  // the data attributes ('team' tournament teams, 'sa' standalone).
+  function colorPickerHTML(team, currentHex, scope) {
+    var explicit = TeamColors.explicitColor(team);
+    var swatches = TeamColors.PALETTE.map(function (p) {
+      var sel = explicit === p.hex;
+      return '<button type="button" class="color-swatch' + (sel ? ' color-swatch-sel' : '') +
+        '" data-color-' + scope + '="' + team.id + '" data-color-value="' + p.hex + '"' +
+        ' style="background:' + p.hex + '" title="' + esc(p.name) + '" aria-label="' + esc(team.name) + ' colour ' + esc(p.name) + '"' +
+        (sel ? ' aria-pressed="true"' : '') + '></button>';
+    }).join('');
+    return '<div class="color-picker no-print"><span class="small muted">Team colour</span>' +
+      '<span class="color-swatches">' + swatches + '</span>' +
+      '<label class="color-custom">Custom <input type="color" data-color-custom-' + scope + '="' + team.id +
+      '" value="' + currentHex + '" aria-label="' + esc(team.name) + ' custom colour"></label>' +
+      (explicit ? '<button type="button" class="btn btn-sm" data-color-auto-' + scope + '="' + team.id + '">Auto</button>' : '') +
+      '</div>';
+  }
+  function wireColorPicker(root, scope, onPick) {
+    $all('[data-color-' + scope + ']', root).forEach(function (btn) {
+      btn.onclick = function () { onPick(btn.getAttribute('data-color-' + scope), btn.getAttribute('data-color-value')); };
+    });
+    $all('[data-color-custom-' + scope + ']', root).forEach(function (input) {
+      input.onchange = function () { onPick(input.getAttribute('data-color-custom-' + scope), input.value); };
+    });
+    $all('[data-color-auto-' + scope + ']', root).forEach(function (btn) {
+      btn.onclick = function () { onPick(btn.getAttribute('data-color-auto-' + scope), null); };
+    });
   }
   function formBadgesHTML(t, teamId) {
     var form = Hub.formForTeam(teamId, matchesOf(t.id), 5);
@@ -720,7 +780,7 @@
       : '<div class="team-row"><span class="team-row-name">' + esc(m.label || 'TBD vs TBD') + '</span></div>';
     var resultLine = m.result ? '<div class="match-result-line">' + esc(m.result.text) + '</div>' : '';
     if (m.result && m.result.mom) {
-      resultLine += '<div class="small muted">🏆 MoM: ' + esc(playerName(t, m.result.mom.playerId)) + ' (' + m.result.mom.points + ' pts)</div>';
+      resultLine += '<div class="small muted">🏆 MoM: ' + playerAvatarFor(t, m.result.mom.playerId, null, 'sm') + esc(playerName(t, m.result.mom.playerId)) + ' (' + m.result.mom.points + ' pts)</div>';
     }
     return '<article class="card match-card"><div class="match-card-top"><div class="match-card-comp">' +
       esc(t.name) + (m.label && m.teamAId ? ' · ' + esc(m.label) : '') +
@@ -905,6 +965,12 @@
   }
   function playerHref(p) { return '#/player/' + encodeURIComponent(p.key); }
   function playerLink(p) { return '<a href="' + playerHref(p) + '">' + esc(p.name) + '</a>'; }
+  // Career avatar: the player's first team's colour (name-matched,
+  // like careers), else a stable colour from their own name.
+  function careerAvatar(p, size) {
+    var teamName0 = p.teams && p.teams[0] && p.teams[0].teamName;
+    return playerAvatarHTML(p.name, teamName0 ? TeamColors.fallbackColor(teamName0) : null, size || 'sm');
+  }
   // Tournament Stats rows link to the career profile when the player is
   // a known member of that tournament's player pool.
   function careerLink(t, playerId, name) {
@@ -930,7 +996,7 @@
     var L = career.leaders;
     function leaderCard(title, p, line) {
       return '<div class="card"><h3>' + title + '</h3>' +
-        (p ? '<p><strong>' + playerLink(p) + '</strong> — ' + esc(line) + '</p>' : '<p class="muted">Not yet.</p>') + '</div>';
+        (p ? '<p>' + careerAvatar(p, 'lg') + '<strong>' + playerLink(p) + '</strong> — ' + esc(line) + '</p>' : '<p class="muted">Not yet.</p>') + '</div>';
     }
     html += '<div class="grid grid-2">' +
       leaderCard('🟠 Most career runs', L.mostRuns, L.mostRuns ? L.mostRuns.bat.runs + ' runs in ' + L.mostRuns.bat.inns + ' innings' : '') +
@@ -969,7 +1035,7 @@
         '<th>Player</th><th>Teams</th><th class="num">Tournaments</th><th class="num">Mat</th><th class="num">Runs</th>' +
         '<th class="num">Wkts</th><th class="num">Fielding</th><th class="num">MoM</th></tr></thead><tbody>' +
         directory.map(function (p) {
-          return '<tr><td><strong>' + playerLink(p) + '</strong></td><td>' + esc(teamList(p)) + '</td>' +
+          return '<tr><td>' + careerAvatar(p) + '<strong>' + playerLink(p) + '</strong></td><td>' + esc(teamList(p)) + '</td>' +
             '<td class="num">' + p.tournamentNames.length + '</td><td class="num">' + p.mat + '</td>' +
             '<td class="num"><strong>' + p.bat.runs + '</strong></td><td class="num"><strong>' + p.bowl.wkts + '</strong></td>' +
             '<td class="num">' + p.field.total + '</td><td class="num">' + p.moms + '</td></tr>';
@@ -982,7 +1048,7 @@
         '<th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th><th class="num">Ducks</th></tr></thead><tbody>' +
         batting.map(function (p) {
           var b = p.bat;
-          return '<tr><td>' + playerLink(p) + (L.mostRuns && p.key === L.mostRuns.key ? ' 🟠' : '') + '</td>' +
+          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostRuns && p.key === L.mostRuns.key ? ' 🟠' : '') + '</td>' +
             '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.no + '</td>' +
             '<td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.hs + (b.hsNotOut ? '*' : '') + '</td>' +
             '<td class="num">' + cnum(b.ave) + '</td><td class="num">' + b.bf + '</td><td class="num">' + cnum(b.sr, 1) + '</td>' +
@@ -998,7 +1064,7 @@
         '<th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th><th class="num">5w</th></tr></thead><tbody>' +
         bowling.map(function (p) {
           var b = p.bowl;
-          return '<tr><td>' + playerLink(p) + (L.mostWickets && p.key === L.mostWickets.key ? ' 🟣' : '') + '</td>' +
+          return '<tr><td>' + careerAvatar(p) + playerLink(p) + (L.mostWickets && p.key === L.mostWickets.key ? ' 🟣' : '') + '</td>' +
             '<td class="num">' + p.mat + '</td><td class="num">' + b.inns + '</td><td class="num">' + b.overs + '</td>' +
             '<td class="num">' + b.maidens + '</td><td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wkts + '</strong></td>' +
             '<td class="num">' + esc(b.bbi || '—') + '</td><td class="num">' + cnum(b.ave) + '</td><td class="num">' + cnum(b.econ) + '</td>' +
@@ -1011,7 +1077,7 @@
         out += '<div class="card"><h3>Career fielding</h3><div class="table-wrap"><table><thead><tr><th>Player</th>' +
           '<th class="num">Catches</th><th class="num">Stumpings</th><th class="num">Run-outs</th><th class="num">Total</th></tr></thead><tbody>' +
           fielding.map(function (p) {
-            return '<tr><td>' + playerLink(p) + '</td><td class="num">' + p.field.catches + '</td>' +
+            return '<tr><td>' + careerAvatar(p) + playerLink(p) + '</td><td class="num">' + p.field.catches + '</td>' +
               '<td class="num">' + p.field.stumpings + '</td><td class="num">' + p.field.runouts + '</td>' +
               '<td class="num"><strong>' + p.field.total + '</strong></td></tr>';
           }).join('') + '</tbody></table></div></div>';
@@ -1035,9 +1101,11 @@
     }
     var b = p.bat, bw = p.bowl;
     var html = '<p class="small"><a href="#/players">← All players</a></p>' +
-      '<div class="card"><h1>' + esc(p.name) + '</h1>' +
+      '<div class="card"><h1>' + careerAvatar(p, 'xl') + esc(p.name) + '</h1>' +
       '<div class="team-pills">' + p.teams.map(function (t) {
-        return '<span class="team-pill">' + esc(t.teamName || '—') + ' · ' + esc(t.tournamentName) + '</span>';
+        var tc = TeamColors.fallbackColor(t.teamName || '');
+        return '<span class="team-pill"><span class="team-dot" style="background:' + tc + '" aria-hidden="true"></span>' +
+          esc(t.teamName || '—') + ' · ' + esc(t.tournamentName) + '</span>';
       }).join('') + '</div>' +
       '<p class="player-meta">' + p.mat + ' matches · ' + p.tournamentNames.length + ' tournament(s)' +
       (p.firstDate ? ' · ' + fmtDate(p.firstDate) + ' → ' + fmtDate(p.lastDate) : '') +
@@ -1143,8 +1211,9 @@
     if (!ka || !kb || ka === kb) return null;
     return h2hHref(ka, kb);
   }
-  function h2hAvatar(name, large) {
-    return '<span class="team-avatar' + (large ? ' team-avatar-lg' : '') + '" aria-hidden="true">' +
+  function h2hAvatar(name, large, color) {
+    return '<span class="team-avatar' + (large ? ' team-avatar-lg' : '') + '"' +
+      avatarStyle(color || TeamColors.fallbackColor(name)) + ' aria-hidden="true">' +
       esc(Hub.teamInitials(name)) + '</span>';
   }
   function h2hScoreText(meeting, key, name) {
@@ -1235,6 +1304,7 @@
     }
     var pair = HeadToHead.findPair(h2h.pairs, keyA, keyB);
     var nameA = teamA.name, nameB = teamB.name;
+    var pairCols = TeamColors.pairColors(nameA, nameB);
     var statsA = pair ? pair.stats[keyA] : null;
     var statsB = pair ? pair.stats[keyB] : null;
     var winsA = statsA ? statsA.wins : 0, winsB = statsB ? statsB.wins : 0;
@@ -1250,12 +1320,12 @@
     }
     var html = '<p class="small"><a href="#/headtohead">← All rivalries</a></p>' +
       '<div class="h2h-hero">' +
-      '<div class="h2h-team">' + h2hAvatar(nameA, true) + '<div class="h2h-team-name">' + esc(nameA) + '</div>' +
+      '<div class="h2h-team">' + h2hAvatar(nameA, true, pairCols.a) + '<div class="h2h-team-name">' + esc(nameA) + '</div>' +
       '<div class="h2h-team-sub">' + (statsA ? statsA.wins + ' won · ' + statsA.losses + ' lost' : 'No meetings yet') + '</div></div>' +
       '<div class="h2h-center"><div class="h2h-record">' + winsA + ' – ' + winsB + '</div>' +
       '<div class="h2h-summary">' + esc(pair ? pair.summary : 'These teams have not met yet') + '</div>' +
       '<div class="h2h-sub">' + played + ' completed meeting' + (played === 1 ? '' : 's') + streakLine + '</div></div>' +
-      '<div class="h2h-team">' + h2hAvatar(nameB, true) + '<div class="h2h-team-name">' + esc(nameB) + '</div>' +
+      '<div class="h2h-team">' + h2hAvatar(nameB, true, pairCols.b) + '<div class="h2h-team-name">' + esc(nameB) + '</div>' +
       '<div class="h2h-team-sub">' + (statsB ? statsB.wins + ' won · ' + statsB.losses + ' lost' : 'No meetings yet') + '</div></div></div>';
 
     if (!pair || (!pair.played && !pair.otherMeetings.length)) {
@@ -1276,12 +1346,12 @@
       var drawn = pair.ties + pair.nrs;
       var pct = function (n) { return Math.round(n * 1000 / played) / 10; };
       html += '<div class="card"><h3>Who leads?</h3><div class="h2h-bar" role="img" aria-label="' + esc(pair.summary) + '">' +
-        '<span class="h2h-bar-a" style="width:' + pct(winsA) + '%"></span>' +
+        '<span class="h2h-bar-a" style="width:' + pct(winsA) + '%;background:' + pairCols.a + '"></span>' +
         '<span class="h2h-bar-drawn" style="width:' + pct(drawn) + '%"></span>' +
-        '<span class="h2h-bar-b" style="width:' + pct(winsB) + '%"></span></div>' +
-        '<div class="h2h-legend"><span><span class="chart-swatch chart-series-1"></span> ' + esc(nameA) + ' ' + winsA + '</span>' +
+        '<span class="h2h-bar-b" style="width:' + pct(winsB) + '%;background:' + pairCols.b + '"></span></div>' +
+        '<div class="h2h-legend"><span><span class="chart-swatch chart-series-1" style="background:' + pairCols.a + '"></span> ' + esc(nameA) + ' ' + winsA + '</span>' +
         (drawn ? '<span><span class="chart-swatch h2h-swatch-drawn"></span> Tied / no result ' + drawn + '</span>' : '') +
-        '<span><span class="chart-swatch chart-series-2"></span> ' + esc(nameB) + ' ' + winsB + '</span></div></div>';
+        '<span><span class="chart-swatch chart-series-2" style="background:' + pairCols.b + '"></span> ' + esc(nameB) + ' ' + winsB + '</span></div></div>';
     }
 
     function totalCell(total) {
@@ -1503,7 +1573,7 @@
         startDate: t.startDate, endDate: t.endDate, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() };
       if (copyTeams) {
         var idMap = {};
-        nt.teams = (t.teams || []).map(function (team) { var nid = Storage.uid('team'); idMap[team.id] = nid; return { id: nid, name: team.name }; });
+        nt.teams = (t.teams || []).map(function (team) { var nid = Storage.uid('team'); idMap[team.id] = nid; return team.color ? { id: nid, name: team.name, color: team.color } : { id: nid, name: team.name }; });
         nt.players = (t.players || []).map(function (p) { return { id: Storage.uid('p'), name: p.name, teamId: idMap[p.teamId], role: p.role }; });
       }
       var res = await Storage.saveTournament(nt);
@@ -1539,10 +1609,10 @@
     var mr = stats.leaders.mostRuns, mw = stats.leaders.mostWickets;
     html += '<div class="grid grid-2">' +
       '<div class="card"><h3>🟠 Orange Cap — most runs</h3>' +
-      (mr ? '<p><strong>' + careerLink(t, mr.playerId, mr.name) + '</strong> (' + esc(mr.teamName || '—') + ') — ' + mr.runs + ' runs in ' + mr.inns + ' innings</p>'
+      (mr ? '<p>' + playerAvatarFor(t, mr.playerId, mr.name, 'lg') + '<strong>' + careerLink(t, mr.playerId, mr.name) + '</strong> (' + esc(mr.teamName || '—') + ') — ' + mr.runs + ' runs in ' + mr.inns + ' innings</p>'
           : '<p class="muted">No runs scored yet.</p>') + '</div>' +
       '<div class="card"><h3>🟣 Purple Cap — most wickets</h3>' +
-      (mw ? '<p><strong>' + careerLink(t, mw.playerId, mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
+      (mw ? '<p>' + playerAvatarFor(t, mw.playerId, mw.name, 'lg') + '<strong>' + careerLink(t, mw.playerId, mw.name) + '</strong> (' + esc(mw.teamName || '—') + ') — ' + mw.wkts + ' wickets in ' + mw.inns + ' innings</p>'
           : '<p class="muted">No wickets taken yet.</p>') + '</div></div>';
 
     var mvp = Mvp.computeTournamentMvp(t, matches, scores, { globalSettings: Storage.loadSettings() });
@@ -1550,7 +1620,7 @@
     if (!mvp.rows.length) html += '<div class="empty">MVP points appear after the first completed match.</div>';
     else {
       if (mvp.leader) {
-        html += '<div class="mvp-leader"><strong>' + careerLink(t, mvp.leader.playerId, mvp.leader.name) + '</strong> (' +
+        html += '<div class="mvp-leader">' + playerAvatarFor(t, mvp.leader.playerId, mvp.leader.name, 'lg') + '<strong>' + careerLink(t, mvp.leader.playerId, mvp.leader.name) + '</strong> (' +
           esc(mvp.leader.teamName || '—') + ') leads with <span class="mvp-points">' + mvp.leader.total + '</span> MVP points' +
           ' — ' + mvp.leader.runs + ' runs, ' + mvp.leader.wickets + ' wickets, ' +
           mvp.leader.momCount + ' Man of the Match award' + (mvp.leader.momCount === 1 ? '' : 's') +
@@ -1558,7 +1628,7 @@
       }
       html += '<div class="table-wrap"><table><thead><tr><th class="num">#</th><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Batting pts</th><th class="num">Bowling pts</th><th class="num">Fielding pts</th><th class="num">Win bonus</th><th class="num">MoM</th><th class="num">MVP pts</th></tr></thead><tbody>' +
         mvp.rows.map(function (r) {
-          return '<tr><td class="num">' + r.rank + '</td><td>' + careerLink(t, r.playerId, r.name) + (mvp.leader && r.playerId === mvp.leader.playerId ? ' ⭐' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td class="num">' + r.rank + '</td><td>' + playerCellHTML(t, r.playerId, r.name) + (mvp.leader && r.playerId === mvp.leader.playerId ? ' ⭐' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.batting + '</td><td class="num">' + r.bowling + '</td>' +
             '<td class="num">' + r.fielding + '</td><td class="num">' + r.bonus + '</td>' +
             '<td class="num">' + (r.momCount ? r.momCount + ' (+' + r.momBonus + ')' : '—') + '</td>' +
@@ -1630,7 +1700,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">NO</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">BF</th><th class="num">SR</th><th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th></tr></thead><tbody>' +
         stats.batting.map(function (r) {
-          return '<tr><td>' + careerLink(t, r.playerId, r.name) + (mr && r.playerId === mr.playerId ? ' 🟠' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mr && r.playerId === mr.playerId ? ' 🟠' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.no + '</td>' +
             '<td class="num"><strong>' + r.runs + '</strong></td><td class="num">' + r.hs + (r.hsNotOut ? '*' : '') + '</td>' +
             '<td class="num">' + num(r.ave) + '</td><td class="num">' + r.bf + '</td><td class="num">' + num(r.sr, 1) + '</td>' +
@@ -1642,7 +1712,7 @@
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">Overs</th><th class="num">Mdns</th><th class="num">Runs</th><th class="num">Wkts</th><th class="num">BBI</th><th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th></tr></thead><tbody>' +
         stats.bowling.map(function (r) {
-          return '<tr><td>' + careerLink(t, r.playerId, r.name) + (mw && r.playerId === mw.playerId ? ' 🟣' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
+          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + (mw && r.playerId === mw.playerId ? ' 🟣' : '') + '</td><td>' + esc(r.teamName || '—') + '</td>' +
             '<td class="num">' + r.mat + '</td><td class="num">' + r.inns + '</td><td class="num">' + r.overs + '</td>' +
             '<td class="num">' + r.maidens + '</td><td class="num">' + r.runs + '</td><td class="num"><strong>' + r.wkts + '</strong></td>' +
             '<td class="num">' + esc(r.bbi || '—') + '</td><td class="num">' + num(r.ave) + '</td><td class="num">' + num(r.econ) + '</td><td class="num">' + num(r.sr, 1) + '</td></tr>';
@@ -1652,7 +1722,7 @@
     if (stats.fielding.length) {
       html += '<div class="card"><h3>Fielding</h3><div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Catches</th><th class="num">Stumpings</th><th class="num">Run-outs</th><th class="num">Total</th></tr></thead><tbody>' +
         stats.fielding.map(function (r) {
-          return '<tr><td>' + careerLink(t, r.playerId, r.name) + '</td><td>' + esc(r.teamName || '—') + '</td><td class="num">' + r.catches + '</td>' +
+          return '<tr><td>' + playerCellHTML(t, r.playerId, r.name) + '</td><td>' + esc(r.teamName || '—') + '</td><td class="num">' + r.catches + '</td>' +
             '<td class="num">' + r.stumpings + '</td><td class="num">' + r.runouts + '</td><td class="num"><strong>' + r.total + '</strong></td></tr>';
         }).join('') + '</tbody></table></div></div>';
     }
@@ -1663,7 +1733,7 @@
         stats.momAwards.map(function (a) {
           var m = matches.filter(function (x) { return x.id === a.matchId; })[0];
           return '<tr><td><a href="#/match/' + a.matchId + '">' + esc(m ? matchTitle(t, m) : a.matchId) + '</a></td>' +
-            '<td>' + fmtDate(m && m.date) + '</td><td><strong>' + careerLink(t, a.playerId, playerName(t, a.playerId)) + '</strong></td>' +
+            '<td>' + fmtDate(m && m.date) + '</td><td>' + playerAvatarFor(t, a.playerId, null, 'sm') + '<strong>' + careerLink(t, a.playerId, playerName(t, a.playerId)) + '</strong></td>' +
             '<td class="num">' + a.points + '</td><td>' + (a.auto ? '<span class="badge">auto</span>' : '<span class="badge">organizer pick</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
@@ -1853,14 +1923,15 @@
     if (!(t.teams || []).length) html += '<div class="empty">No teams yet.</div>';
     (t.teams || []).forEach(function (team) {
       var players = (t.players || []).filter(function (p) { return p.teamId === team.id; });
-      html += '<div class="card"><div class="row spread"><h3>' + esc(team.name) + ' <span class="badge">' + players.length + '/' + settings.squadSize + '</span></h3>' +
+      html += '<div class="card" style="border-top:4px solid ' + teamColor(t, team.id) + '"><div class="row spread"><h3>' + teamAvatar(t, team.id) + esc(team.name) + ' <span class="badge">' + players.length + '/' + settings.squadSize + '</span></h3>' +
         (canManage ? '<div class="row no-print"><button class="btn btn-sm" data-rename-team="' + team.id + '">Rename</button>' +
-          '<button class="btn btn-sm btn-danger" data-del-team="' + team.id + '">Delete team</button></div>' : '') + '</div>';
+          '<button class="btn btn-sm btn-danger" data-del-team="' + team.id + '">Delete team</button></div>' : '') + '</div>' +
+        (canManage ? colorPickerHTML(team, teamColor(t, team.id), 'team') : '');
       if (!players.length) html += '<div class="empty">No players in this team yet.</div>';
       else {
         html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Role</th><th class="no-print"></th></tr></thead><tbody>';
         players.forEach(function (p) {
-          html += '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
+          html += '<tr><td>' + playerAvatarHTML(p.name, teamColor(t, team.id), 'sm') + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
             '<td class="no-print">' + (canManage
               ? '<button class="btn btn-sm" data-edit-player="' + p.id + '">Edit</button> <button class="btn btn-sm btn-danger" data-del-player="' + p.id + '">Remove</button>' : '') + '</td></tr>';
         });
@@ -1875,12 +1946,26 @@
       html += '</div>';
     });
     body.innerHTML = html;
+    if (canManage) wireColorPicker(body, 'team', async function (teamId, value) {
+      var team = t.teams.filter(function (x) { return x.id === teamId; })[0];
+      if (!team) return;
+      if (value == null) delete team.color;
+      else {
+        var hex = TeamColors.resolveColor(value);
+        if (!hex) return toast('That colour is not valid.', 'error');
+        team.color = hex;
+      }
+      var res = await Storage.saveTournament(t);
+      if (saveFailed(res)) return;
+      Storage.logActivity(user().id, 'team.color', t.name + ': ' + team.name + ' colour ' + (team.color || 'auto'));
+      toast('Team colour updated.'); render();
+    });
     var tf = $('#team-form');
     if (tf) tf.onsubmit = async function (e) {
       e.preventDefault();
       if (!canManage) return toast('Not allowed.', 'error');
       var name = $('#team-name').value.trim(); if (!name) return;
-      t.teams.push({ id: Storage.uid('team'), name: name });
+      t.teams.push({ id: Storage.uid('team'), name: name, color: TeamColors.nextUnusedColor(t.teams, name) });
       var res = await Storage.saveTournament(t);
       if (saveFailed(res)) return;
       Storage.logActivity(user().id, 'team.add', t.name + ': ' + name);
@@ -2257,7 +2342,7 @@
           status: 'draft', ownerId: user().id, settings: settings, teams: [], players: [], assignments: [],
           startDate: $('#f-start').value, endDate: $('#f-end').value, createdAt: Storage.nowISO(), updatedAt: Storage.nowISO() };
         $('#f-teams').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)
-          .forEach(function (tn) { nt.teams.push({ id: Storage.uid('team'), name: tn }); });
+          .forEach(function (tn) { nt.teams.push({ id: Storage.uid('team'), name: tn, color: TeamColors.nextUnusedColor(nt.teams, tn) }); });
         var res2 = await Storage.saveTournament(nt);
         if (saveFailed(res2)) return;
         Storage.logActivity(user().id, 'tournament.create', name);
@@ -2639,7 +2724,8 @@
     }
     m.standalone.teams.forEach(function (team) {
       var players = m.standalone.players.filter(function (p) { return p.teamId === team.id; });
-      html += '<h3>' + esc(team.name) + ' <span class="badge">' + players.length + '/' + ppt + '</span></h3>';
+      html += '<h3>' + teamAvatar(tLike(m), team.id) + esc(team.name) + ' <span class="badge">' + players.length + '/' + ppt + '</span></h3>' +
+        (editable ? colorPickerHTML(team, teamColor(tLike(m), team.id), 'sa') : '');
       if (editable) {
         html += '<form class="sa-rename-form" data-team="' + team.id + '"><div class="row">' +
           '<input type="text" name="tname" value="' + esc(team.name) + '" style="flex:1">' +
@@ -2649,7 +2735,7 @@
       else {
         html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Role</th><th class="no-print"></th></tr></thead><tbody>' +
           players.map(function (p) {
-            return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
+            return '<tr><td>' + playerAvatarHTML(p.name, teamColor(tLike(m), team.id), 'sm') + esc(p.name) + '</td><td>' + esc(p.role || 'Player') + '</td>' +
               '<td class="no-print">' + (editable ? '<button class="btn btn-sm btn-danger" data-sa-del-player="' + p.id + '">Remove</button>' : '') + '</td></tr>';
           }).join('') + '</tbody></table></div>';
       }
@@ -2664,6 +2750,21 @@
   }
   function wireStandaloneTeams(app, m, ppt, editable) {
     if (!editable) return;
+    wireColorPicker(app, 'sa', async function (teamId, value) {
+      var mm = Storage.getMatch(m.id);
+      var team = mm.standalone.teams.filter(function (x) { return x.id === teamId; })[0];
+      if (!team) return;
+      if (value == null) delete team.color;
+      else {
+        var hex = TeamColors.resolveColor(value);
+        if (!hex) return toast('That colour is not valid.', 'error');
+        team.color = hex;
+      }
+      var res = await Storage.saveMatch(mm);
+      if (saveFailed(res)) return;
+      Storage.logActivity(user().id, 'team.color', 'Standalone team ' + team.name + ' colour ' + (team.color || 'auto'));
+      toast('Team colour updated.'); render();
+    });
     var bulk = $('#sa-bulk-form', app);
     if (bulk) bulk.onsubmit = async function (e) {
       e.preventDefault();
@@ -2800,7 +2901,11 @@
   function inningsScorecardHTML(t, m, innMeta, state, opts) {
     var s = Scoring.summary(state);
     var batTeam = teamName(t, innMeta.battingTeamId);
-    var html = '<div class="card"><div class="row spread"><div><span class="score-head">' + esc(batTeam) + ' ' + s.runs + '/' + s.wickets + '</span>' +
+    var batColor = teamColor(t, innMeta.battingTeamId);
+    var bowlTeamId = innMeta.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
+    var bowlColor = teamColor(t, bowlTeamId);
+    var html = '<div class="card innings-card" style="border-top:4px solid ' + batColor + '"><div class="row spread"><div>' +
+      teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeam) + ' ' + s.runs + '/' + s.wickets + '</span>' +
       ' <span class="score-sub">(' + s.overs + ' ov)</span></div>' +
       (state.freeHitNext && !s.inningsEnded ? '<span class="badge badge-freehit">FREE HIT next ball</span>' : '') + '</div>' +
       '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
@@ -2826,7 +2931,7 @@
     var batCard = Scoring.battingCard(state);
     if (!batCard.length) html += '<tr><td colspan="7" class="muted">No batters yet.</td></tr>';
     batCard.forEach(function (b) {
-      html += '<tr' + (b.isStriker ? ' class="striker-row"' : '') + '><td>' + esc(b.name) + (b.isStriker ? ' *' : '') + '</td>' +
+      html += '<tr' + (b.isStriker ? ' class="striker-row"' : '') + '><td>' + playerAvatarHTML(b.name, batColor, 'sm') + esc(b.name) + (b.isStriker ? ' *' : '') + '</td>' +
         '<td class="small">' + esc(b.dismissal) + '</td><td class="num"><strong>' + b.runs + '</strong></td><td class="num">' + b.balls + '</td>' +
         '<td class="num">' + b.fours + '</td><td class="num">' + b.sixes + '</td><td class="num">' + b.strikeRate.toFixed(1) + '</td></tr>';
     });
@@ -2834,13 +2939,13 @@
     var yetToBat = (innMeta.battingOrder || []).filter(function (pid) {
       return !batCard.some(function (b) { return b.playerId === pid; });
     });
-    if (yetToBat.length) html += '<p class="small muted">Yet to bat: ' + yetToBat.map(function (pid) { return esc(playerName(t, pid)); }).join(', ') + '</p>';
+    if (yetToBat.length) html += '<p class="small muted">Yet to bat: ' + yetToBat.map(function (pid) { return playerAvatarHTML(playerName(t, pid), batColor, 'sm') + esc(playerName(t, pid)); }).join(', ') + '</p>';
     // Bowling
     html += '<h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead><tbody>';
     var bowlCard = Scoring.bowlingCard(state);
     if (!bowlCard.length) html += '<tr><td colspan="6" class="muted">No bowling yet.</td></tr>';
     bowlCard.forEach(function (b) {
-      html += '<tr><td>' + esc(b.name) + '</td><td class="num">' + b.overs + '</td><td class="num">' + b.maidens + '</td>' +
+      html += '<tr><td>' + playerAvatarHTML(b.name, bowlColor, 'sm') + esc(b.name) + '</td><td class="num">' + b.overs + '</td><td class="num">' + b.maidens + '</td>' +
         '<td class="num">' + b.runs + '</td><td class="num"><strong>' + b.wickets + '</strong></td><td class="num">' + b.economy.toFixed(2) + '</td></tr>';
     });
     html += '</tbody></table></div>';
@@ -2889,7 +2994,7 @@
     var innings = reg.map(function (inn, i) {
       var label = labels[i];
       if (labels.indexOf(label) !== labels.lastIndexOf(label)) label += ' (innings ' + (i + 1) + ')';
-      return { label: label, state: replayInnings(t, m, inn) };
+      return { label: label, color: teamColor(t, inn.battingTeamId), state: replayInnings(t, m, inn) };
     });
     var target = reg.length > 1 ? reg[1].target : null;
     return Charts.matchChartsHTML(innings, { target: target == null ? null : target });
@@ -3139,15 +3244,15 @@
     var html = '<p class="small"><a href="#/match/' + m.id + '">← Public scorecard</a> · ' + esc(t.name) + '</p>' +
       '<div class="row spread"><h1>Scoring · ' + esc(inningsTitle(t, innMeta, score.currentInnings)) + '</h1><span class="badge badge-live">● LIVE</span></div>' +
       (can('score.reset', { match: m, tournament: t }) ? '<div class="row no-print" style="margin-bottom:.6rem"><button class="btn btn-sm" id="btn-reset-score-scoring">Reset score (start over)</button></div>' : '') +
-      '<div class="card"><span class="score-head">' + esc(batTeamName) + ' ' + s.runs + '/' + s.wickets + '</span> <span class="score-sub">(' + s.overs + ' ov)</span>' +
+      '<div class="card innings-card" style="border-top:4px solid ' + teamColor(t, innMeta.battingTeamId) + '">' + teamAvatar(t, innMeta.battingTeamId) + '<span class="score-head">' + esc(batTeamName) + ' ' + s.runs + '/' + s.wickets + '</span> <span class="score-sub">(' + s.overs + ' ov)</span>' +
       (s.freeHitNext && !s.inningsEnded ? ' <span class="badge badge-freehit">FREE HIT</span>' : '') +
       '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
       (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' · RRR ' + s.rrr.toFixed(2) : '') : '') +
       ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ')</div>' +
       '<div class="small muted" style="margin-top:.4rem">' +
-      (state.strikerId ? '🏏 <strong>' + esc(playerName(t, state.strikerId)) + '</strong> *' : '🏏 —') +
-      ' · ' + (state.nonStrikerId ? esc(playerName(t, state.nonStrikerId)) : '—') +
-      ' · 🎳 ' + (state.bowlerId ? esc(playerName(t, state.bowlerId)) : 'choose bowler') +
+      (state.strikerId ? '🏏 ' + playerAvatarFor(t, state.strikerId, null, 'sm') + '<strong>' + esc(playerName(t, state.strikerId)) + '</strong> *' : '🏏 —') +
+      ' · ' + (state.nonStrikerId ? playerAvatarFor(t, state.nonStrikerId, null, 'sm') + esc(playerName(t, state.nonStrikerId)) : '—') +
+      ' · 🎳 ' + (state.bowlerId ? playerAvatarFor(t, state.bowlerId, null, 'sm') + esc(playerName(t, state.bowlerId)) : 'choose bowler') +
       '<br>Last updated by ' + esc(userName(score.updatedBy)) + ' · ' + fmtTime(score.updatedAt) + '</div>' +
       '<div class="ball-chips" style="margin-top:.5rem">' +
       (state.currentOver.descriptions.length ? state.currentOver.descriptions.map(function (d) {

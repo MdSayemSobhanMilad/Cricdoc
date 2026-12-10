@@ -89,10 +89,21 @@
 
   function seriesClass(i) { return 'chart-series-' + ((i % 2) + 1); }
 
+  // Team colours (v9.20.0): a series may carry a validated #RRGGBB
+  // team colour, applied inline so the chart wears the teams'
+  // colours; anything else falls back to the chart tokens.
+  function validColor(v) {
+    return (typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v)) ? v.toUpperCase() : null;
+  }
+  function seriesStyle(s, prop) {
+    var c = s && validColor(s.color);
+    return c ? ' style="' + prop + ':' + c + '"' : '';
+  }
+
   function legendHTML(series) {
     if (series.length < 2) return '';
     return '<div class="chart-legend">' + series.map(function (s, i) {
-      return '<span class="chart-legend-item"><span class="chart-swatch ' + seriesClass(i) + '" aria-hidden="true"></span>' + esc(s.label) + '</span>';
+      return '<span class="chart-legend-item"><span class="chart-swatch ' + seriesClass(i) + '"' + seriesStyle(s, 'background') + ' aria-hidden="true"></span>' + esc(s.label) + '</span>';
     }).join('') + '</div>';
   }
 
@@ -147,7 +158,7 @@
         var title = 'Over ' + ov.over + ' · ' + s.label + ': ' + ov.runs + ' run' + (ov.runs === 1 ? '' : 's') +
           (ov.wickets ? ', ' + ov.wickets + ' wicket' + (ov.wickets === 1 ? '' : 's') : '') +
           (ov.complete ? '' : ' (over in progress)');
-        body += '<rect class="' + cls + '" x="' + x + '" y="' + y + '" width="' + num(barW) + '" height="' + Math.max(h, ov.runs > 0 ? 1 : 0) + '"><title>' + esc(title) + '</title></rect>';
+        body += '<rect class="' + cls + '"' + seriesStyle(s, 'fill') + ' x="' + x + '" y="' + y + '" width="' + num(barW) + '" height="' + Math.max(h, ov.runs > 0 ? 1 : 0) + '"><title>' + esc(title) + '</title></rect>';
         if (ov.wickets > 0) {
           var wy = num(Math.max(M.top + 6, y - 8));
           body += '<circle class="chart-wicket-dot" cx="' + num(x + barW / 2) + '" cy="' + wy + '" r="3.5"><title>' + esc(title) + '</title></circle>' +
@@ -207,7 +218,7 @@
         coords.push(num(xOf(ov.cumulativeLegalBalls / 6)) + ',' + num(yOf(ov.cumulativeRuns)));
         pts.push(ov.cumulativeRuns + ' after ' + (ov.cumulativeLegalBalls / 6).toFixed(1) + ' overs');
       });
-      body += '<polyline class="chart-worm-line ' + seriesClass(si) + '" points="' + coords.join(' ') + '"><title>' + esc(s.label + ': ' + pts.join(', ')) + '</title></polyline>';
+      body += '<polyline class="chart-worm-line ' + seriesClass(si) + '"' + seriesStyle(s, 'stroke') + ' points="' + coords.join(' ') + '"><title>' + esc(s.label + ': ' + pts.join(', ')) + '</title></polyline>';
       s.data.wicketFalls.forEach(function (w) {
         body += '<circle class="chart-wicket-dot" cx="' + num(xOf(w.oversFloat)) + '" cy="' + num(yOf(w.cumulativeRuns)) + '" r="3.5"><title>' +
           esc(s.label + ': wicket ' + w.wicket + ' fell at ' + w.cumulativeRuns + ' runs') + '</title></circle>';
@@ -217,7 +228,7 @@
         var lx = num(xOf(last.cumulativeLegalBalls / 6)), ly = num(yOf(last.cumulativeRuns));
         var anchor = lx > W - M.right - 90 ? 'end' : 'start';
         var tx = anchor === 'end' ? num(lx - 6) : num(lx + 6);
-        body += '<text class="chart-end-label ' + seriesClass(si) + '" x="' + tx + '" y="' + num(Math.max(M.top + 10, ly - 6)) + '" text-anchor="' + anchor + '">' +
+        body += '<text class="chart-end-label ' + seriesClass(si) + '"' + seriesStyle(s, 'fill') + ' x="' + tx + '" y="' + num(Math.max(M.top + 10, ly - 6)) + '" text-anchor="' + anchor + '">' +
           esc(s.label) + ' ' + s.data.totalRuns + '/' + s.data.totalWickets + '</text>';
       }
     });
@@ -236,7 +247,7 @@
   function matchChartsHTML(innings, opts) {
     opts = opts || {};
     var series = (innings || []).filter(function (inn) { return inn && inn.state; })
-      .map(function (inn) { return { label: inn.label || 'Innings', data: overSeries(inn.state) }; })
+      .map(function (inn) { return { label: inn.label || 'Innings', color: validColor(inn.color), data: overSeries(inn.state) }; })
       .filter(function (s) { return s.data.ballsBowled > 0; });
     if (!series.length) return '';
     var manhattan = manhattanSVG(series, opts);
