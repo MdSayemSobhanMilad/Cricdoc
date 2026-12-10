@@ -1263,6 +1263,17 @@
       html += '</div>';
     }
 
+    if (typeof Milestones !== 'undefined') {
+      var tms = Milestones.tournamentMilestones(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card"><h3>🎉 Milestones</h3>';
+      var tmsHTML = Milestones.tournamentMilestonesHTML(tms, { titleFor: function (mid) {
+        var mm = matches.filter(function (y) { return y.id === mid; })[0];
+        return mm ? matchTitle(t, mm) : mid;
+      } });
+      html += tmsHTML || '<div class="empty">Milestones appear when a batter reaches fifty, a bowler takes five wickets, or someone claims a hat-trick.</div>';
+      html += '</div>';
+    }
+
     html += '<div class="card"><h3>Batting</h3>';
     if (!stats.batting.length) html += '<div class="empty">No batting yet.</div>';
     else {
@@ -2362,6 +2373,11 @@
       '<div class="score-sub">CRR ' + s.crr.toFixed(2) +
       (s.target != null ? ' · Target ' + s.target + (s.rrr != null && !s.inningsEnded ? ' · Need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls · RRR ' + s.rrr.toFixed(2) : '') : '') +
       ' · Partnership ' + s.partnership.runs + ' (' + s.partnership.balls + ' balls) · Last 5 overs: ' + s.lastFiveOversRuns + ' runs</div>';
+    // Live milestone banners (fifty/hundred, five-for, hat-trick,
+    // and near-misses) under the score while the innings is live.
+    if (typeof Milestones !== 'undefined' && !(opts && opts.hideLatest)) {
+      html += Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+    }
     // Latest auto-commentary line under the live score (the scoring
     // page shows it in its top card instead, hence hideLatest there).
     if (typeof Commentary !== 'undefined' && !(opts && opts.hideLatest)) {
@@ -2402,6 +2418,10 @@
     if (typeof Partnerships !== 'undefined') {
       var pshipHTML = Partnerships.partnershipsHTML(state, state.config.playerNames || {});
       if (pshipHTML) html += '<h3>Partnerships</h3>' + pshipHTML;
+    }
+    if (typeof Milestones !== 'undefined') {
+      var msHTML = Milestones.milestonesHTML(state, state.config.playerNames || {}, { teamName: batTeam });
+      if (msHTML) html += '<h3>Milestones</h3>' + msHTML;
     }
     html += '<h3>Ball by ball</h3>' + overHistoryHTML(state);
     if (typeof Commentary !== 'undefined') {
@@ -2618,6 +2638,9 @@
         : '') +
       (typeof Commentary !== 'undefined'
         ? Commentary.latestCommentaryHTML(state, state.config.playerNames || {}, { teamName: batTeamName })
+        : '') +
+      (typeof Milestones !== 'undefined'
+        ? Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeamName })
         : '') +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
