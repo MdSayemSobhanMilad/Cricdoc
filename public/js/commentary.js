@@ -1,5 +1,6 @@
 /*
- * commentary.js — Auto ball-by-ball commentary (FR-SCO-27…29).
+ * commentary.js — Auto ball-by-ball commentary (FR-SCO-27…29)
+ * plus the scorecard commentary filter (FR-SCO-46…48, v9.43.0).
  *
  * Pure text + HTML-string builders over a replayed scoring state.
  * No DOM access. Loadable in the browser (window.Commentary) and in
@@ -346,6 +347,90 @@
   function ballEntries(state, playerNames, opts) {
     return commentaryEntries(state, playerNames, opts).filter(function (e) { return e.type === 'ball'; });
   }
+
+  /*
+   * Commentary filter (FR-SCO-46…48, v9.43.0) — a pure view over
+   * the generated entries; filtering never changes stored data.
+   * A filter is single-select: { mode, playerId } with mode
+   * 'all' | 'boundaries' | 'wickets' | 'batter' | 'bowler'.
+   * The flag shape { batterId } / { bowlerId } /
+   * { boundariesOnly } / { wicketsOnly } is accepted too and
+   * normalized to the same thing. Boundaries use the entry's
+   * isBoundary flag (bat runs 4/6 off a normal delivery or a
+   * no-ball; byes/leg-byes/overthrows reaching the rope do not
+   * count, mirroring the wording above). Wickets use isWicket
+   * (every dismissal incl. run-outs; retired hurt is not one).
+   * Batter/bowler match the ball's strikerId/bowlerId.
+   */
+  var FILTER_MODES = ['all', 'boundaries', 'wickets', 'batter', 'bowler'];
+  function normalizeFilter(filter) {
+    var f = filter || {};
+    var mode = f.mode || null, playerId = f.playerId || null;
+    if (!mode) {
+      if (f.batterId) { mode = 'batter'; playerId = f.batterId; }
+      else if (f.bowlerId) { mode = 'bowler'; playerId = f.bowlerId; }
+      else if (f.boundariesOnly) mode = 'boundaries';
+      else if (f.wicketsOnly) mode = 'wickets';
+      else mode = 'all';
+    }
+    if (FILTER_MODES.indexOf(mode) === -1) mode = 'all';
+    if (mode !== 'batter' && mode !== 'bowler') playerId = null;
+    return { mode: mode, playerId: playerId };
+  }
+  function isFilterActive(filter) { return normalizeFilter(filter).mode !== 'all'; }
+  function entryMatchesFilter(e, f) {
+    if (!e || e.type !== 'ball') return false;
+    switch (f.mode) {
+      case 'boundaries': return !!e.isBoundary;
+      case 'wickets': return !!e.isWicket;
+      case 'batter': return !!f.playerId && e.strikerId === f.playerId;
+      case 'bowler': return !!f.playerId && e.bowlerId === f.playerId;
+      default: return true;
+    }
+  }
+  /*
+   * filterEntries(entries, filter) -> entries
+   * 'all' is the identity (every entry, ball and non-ball, in
+   * order). Any other mode returns only the matching ball
+   * entries; over-end/innings-end/impact/revision lines drop
+   * out of a filtered view. An unknown player id matches
+   * nothing (the caller shows the explained empty state).
+   */
+  function filterEntries(entries, filter) {
+    var list = entries || [];
+    var f = normalizeFilter(filter);
+    if (f.mode === 'all') return list.slice();
+    return list.filter(function (e) { return entryMatchesFilter(e, f); });
+  }
+  /*
+   * commentaryFilterOptions(state, playerNames, opts) ->
+   * { batters: [{id, name, balls}], bowlers: [{id, name, balls}] }
+   * The strikers and bowlers who actually appear in this
+   * innings' balls, in first-appearance order, with the ball
+   * counts each filter would show. Works for super-over states
+   * exactly like regulation ones (same entry derivation).
+   */
+  function commentaryFilterOptions(state, playerNames, opts) {
+    var names = playerNames || (state && state.config && state.config.playerNames) || {};
+    var batters = [], bowlers = [], seenBat = {}, seenBowl = {};
+    ballEntries(state, playerNames, opts).forEach(function (e) {
+      if (e.strikerId) {
+        if (!seenBat[e.strikerId]) { seenBat[e.strikerId] = { id: e.strikerId, name: nameOf(names, e.strikerId), balls: 0 }; batters.push(seenBat[e.strikerId]); }
+        seenBat[e.strikerId].balls++;
+      }
+      if (e.bowlerId) {
+        if (!seenBowl[e.bowlerId]) { seenBowl[e.bowlerId] = { id: e.bowlerId, name: nameOf(names, e.bowlerId), balls: 0 }; bowlers.push(seenBowl[e.bowlerId]); }
+        seenBowl[e.bowlerId].balls++;
+      }
+    });
+    return { batters: batters, bowlers: bowlers };
+  }
+  function filterCountText(labels, shown, total) {
+    var L = labels || {};
+    if (typeof L.showing === 'function') return L.showing(shown, total);
+    var tpl = L.showing || 'Showing {shown} of {total} balls';
+    return String(tpl).replace('{shown}', shown).replace('{total}', total);
+  }
   function latestEntry(state, playerNames, opts) {
     var balls = ballEntries(state, playerNames, opts);
     return balls.length ? balls[balls.length - 1] : null;
@@ -394,13 +479,83 @@
   }
 
   /*
+   * commentaryFilterBarHTML(options, filter, labels, key) — the
+   * filter bar shown above a scorecard feed (FR-SCO-46…48):
+   * All balls / Boundaries / Wickets chips plus Batter… and
+   * Bowler… selects. Pure string building; app.js wires the
+   * data-cf-* controls. labels: { all, boundaries, wickets,
+   * batter, bowler, filterLabel } (English defaults). `key`
+   * identifies the innings section for the wiring.
+   */
+  function commentaryFilterBarHTML(options, filter, labels, key) {
+    var L = labels || {};
+    var f = normalizeFilter(filter);
+    var o = options || { batters: [], bowlers: [] };
+    function chip(mode, label, icon) {
+      var active = f.mode === mode;
+      return '<button type="button" class="btn btn-sm commentary-chip' + (active ? ' commentary-chip-active' : '') +
+        '" data-cf-mode="' + mode + '" data-cf-key="' + esc(key || '') + '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+        (icon ? ic(icon, { size: 13 }) + ' ' : '') + esc(label) + '</button>';
+    }
+    function select(kind, placeholder, list) {
+      var active = f.mode === kind;
+      var html = '<select class="commentary-filter-select" data-cf-select="' + kind + '" data-cf-key="' + esc(key || '') +
+        '" aria-label="' + esc(placeholder) + '"><option value="">' + esc(placeholder) + '</option>';
+      (list || []).forEach(function (p) {
+        html += '<option value="' + esc(p.id) + '"' + (active && f.playerId === p.id ? ' selected' : '') + '>' +
+          esc(p.name) + ' (' + p.balls + ')</option>';
+      });
+      return html + '</select>';
+    }
+    return '<div class="commentary-filter no-print" role="group" aria-label="' + esc(L.filterLabel || 'Filter commentary') + '">' +
+      '<span class="commentary-filter-label">' + ic('filter', { size: 13 }) + ' ' + esc(L.filterLabel || 'Filter commentary') + '</span>' +
+      chip('all', L.all || 'All balls', 'ball') +
+      chip('boundaries', L.boundaries || 'Boundaries', 'bolt') +
+      chip('wickets', L.wickets || 'Wickets', 'target') +
+      select('batter', L.batter || 'Batter…', o.batters) +
+      select('bowler', L.bowler || 'Bowler…', o.bowlers) +
+      '</div>';
+  }
+
+  /*
    * commentaryHTML — the full feed for the scorecard, grouped by
    * over with the latest over first (within an over, ball order).
    * '' before the first ball, so new innings render as before.
+   * opts.filter (FR-SCO-46…48) narrows the feed to matching
+   * ball entries only: over headers survive only where a match
+   * remains, a "Showing X of Y balls" line leads the feed, and
+   * a zero-match filter renders the explained empty state
+   * (opts.labels.empty) instead of an empty list. opts.labels
+   * also carries the showing-count template/function so the
+   * app can localize it. Unfiltered output is unchanged.
    */
   function commentaryHTML(state, playerNames, opts) {
     var entries = commentaryEntries(state, playerNames, opts);
     if (!entries.length) return '';
+    var filter = normalizeFilter(opts && opts.filter);
+    var labels = (opts && opts.labels) || {};
+    if (filter.mode !== 'all') {
+      var totalBalls = entries.filter(function (e) { return e.type === 'ball'; }).length;
+      var shown = filterEntries(entries, filter);
+      var fhtml = '<div class="commentary-feed commentary-feed-filtered"><p class="small muted commentary-showing">' +
+        esc(filterCountText(labels, shown.length, totalBalls)) + '</p>';
+      if (!shown.length) {
+        return fhtml + '<p class="commentary-empty">' + esc(labels.empty || 'No balls match this filter.') + '</p></div>';
+      }
+      var fovers = [], fcur = null;
+      shown.forEach(function (e) {
+        if (!fcur || fcur.overNumber !== e.overNumber) { fcur = { overNumber: e.overNumber, entries: [] }; fovers.push(fcur); }
+        fcur.entries.push(e);
+      });
+      fhtml += '<div class="commentary-scroll">';
+      fovers.slice().reverse().forEach(function (ov) {
+        var lastF = ov.entries[ov.entries.length - 1];
+        fhtml += '<h4 class="commentary-over-head">Over ' + ov.overNumber +
+          (lastF.scoreAfter ? ' <span class="muted">· ' + lastF.scoreAfter.runs + '/' + lastF.scoreAfter.wickets + '</span>' : '') + '</h4>' +
+          '<ol class="commentary-list">' + ov.entries.map(entryRowHTML).join('') + '</ol>';
+      });
+      return fhtml + '</div></div>';
+    }
     var overs = [], current = null;
     entries.forEach(function (e) {
       if (e.type === 'inningsEnd') {
@@ -433,6 +588,12 @@
     recentEntries: recentEntries,
     latestCommentaryHTML: latestCommentaryHTML,
     commentaryHTML: commentaryHTML,
+    FILTER_MODES: FILTER_MODES,
+    normalizeFilter: normalizeFilter,
+    isFilterActive: isFilterActive,
+    filterEntries: filterEntries,
+    commentaryFilterOptions: commentaryFilterOptions,
+    commentaryFilterBarHTML: commentaryFilterBarHTML,
     zonePhrase: zonePhrase,
     dismissalText: dismissalText,
     entryClass: entryClass

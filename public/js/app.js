@@ -43,6 +43,14 @@
   }
   var renderToken = 0;          // guards async score loads against stale renders
   var pendingRemoteRender = false; // a remote update arrived while a modal was open
+  // Commentary filter (FR-SCO-46…48, v9.43.0): per-innings view
+  // state kept across live re-renders, keyed by match + innings.
+  // commentaryRenderers[key] rebuilds that innings' filter bar +
+  // feed in place, so changing a filter never re-renders (or
+  // scrolls) the whole page; a full re-render re-registers the
+  // renderer with fresh state and the same chosen filter.
+  var commentaryFilters = {};
+  var commentaryRenderers = {};
 
   /* ---------- small helpers ---------- */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -4448,6 +4456,77 @@
     });
   }
 
+  // Commentary filter (FR-SCO-46…48): one filter bar + feed per
+  // innings scorecard (super overs included). Hidden until the
+  // innings has a ball. The chosen filter lives in
+  // commentaryFilters so live re-renders keep it; changing it
+  // re-renders only this section via commentaryRenderers.
+  function commentaryKey(m, innMeta) {
+    var so = Scoring.isSuperOverInnings(innMeta)
+      ? 'so' + (innMeta.superOverRound || 1) + '.' + (innMeta.superOverPart || 1) : 'reg';
+    return m.id + '|' + so + '|' + innMeta.battingTeamId;
+  }
+  function commentaryLabels() {
+    return {
+      filterLabel: T('match.commentaryFilter'),
+      all: T('match.commentaryAllBalls'),
+      boundaries: T('match.commentaryBoundaries'),
+      wickets: T('match.commentaryWickets'),
+      batter: T('match.commentaryBatter'),
+      bowler: T('match.commentaryBowler'),
+      showing: function (shown, total) { return T('match.commentaryShowing', { shown: num(shown), total: num(total) }); },
+      empty: T('match.commentaryNoMatch')
+    };
+  }
+  function commentarySectionHTML(t, m, innMeta, state) {
+    var names = state.config.playerNames || {};
+    var baseOpts = { teamName: teamName(t, innMeta.battingTeamId), teamNames: teamNamesMap(t, m) };
+    if (!Commentary.ballEntries(state, names, baseOpts).length) return '';
+    var key = commentaryKey(m, innMeta);
+    function renderSection() {
+      var filter = Commentary.normalizeFilter(commentaryFilters[key]);
+      var labels = commentaryLabels();
+      var opts = { teamName: baseOpts.teamName, teamNames: baseOpts.teamNames, filter: filter, labels: labels };
+      return Commentary.commentaryFilterBarHTML(Commentary.commentaryFilterOptions(state, names, baseOpts), filter, labels, key) +
+        Commentary.commentaryHTML(state, names, opts);
+    }
+    commentaryRenderers[key] = renderSection;
+    return '<h3>' + T('match.commentary') + '</h3>' + '<div class="commentary-section" data-cf-section="' + esc(key) + '">' + renderSection() + '</div>';
+  }
+  function wireCommentaryFilters(root) {
+    if (typeof Commentary === 'undefined' || !root) return;
+    $all('[data-cf-mode]', root).forEach(function (btn) {
+      btn.onclick = function () {
+        var key = btn.getAttribute('data-cf-key');
+        commentaryFilters[key] = { mode: btn.getAttribute('data-cf-mode'), playerId: null };
+        refreshCommentarySection(key);
+      };
+    });
+    $all('[data-cf-select]', root).forEach(function (sel) {
+      sel.onchange = function () {
+        var key = sel.getAttribute('data-cf-key');
+        var pid = sel.value || null;
+        commentaryFilters[key] = pid
+          ? { mode: sel.getAttribute('data-cf-select'), playerId: pid }
+          : { mode: 'all', playerId: null };
+        refreshCommentarySection(key);
+      };
+    });
+  }
+  function refreshCommentarySection(key) {
+    var renderSection = commentaryRenderers[key];
+    var sections = $all('[data-cf-section]');
+    var done = false;
+    sections.forEach(function (sec) {
+      if (sec.getAttribute('data-cf-section') === key && renderSection) {
+        sec.innerHTML = renderSection();
+        wireCommentaryFilters(sec);
+        done = true;
+      }
+    });
+    if (!done) render(); // stale section: fall back to a full re-render
+  }
+
   function inningsScorecardHTML(t, m, innMeta, state, opts) {
     var s = Scoring.summary(state);
     var batTeam = teamName(t, innMeta.battingTeamId);
@@ -4544,8 +4623,7 @@
     }
     html += '<h3>' + T('match.ballByBall') + '</h3>' + overHistoryHTML(state);
     if (typeof Commentary !== 'undefined') {
-      var commHTML = Commentary.commentaryHTML(state, state.config.playerNames || {}, { teamName: batTeam, teamNames: teamNamesMap(t, m) });
-      if (commHTML) html += '<h3>' + T('match.commentary') + '</h3>' + commHTML;
+      html += commentarySectionHTML(t, m, innMeta, state);
     }
     if (typeof ShotDirection !== 'undefined') {
       var sdHTML = ShotDirection.shotDirectionHTML(state, state.config.playerNames || {});
@@ -4990,6 +5068,7 @@
     html += scorersPanelHTML(t, m);
     app.innerHTML = html;
     wireShareCard(app, shareInfo);
+    wireCommentaryFilters(app);
     var bsj = $('#btn-share-jump');
     if (bsj) bsj.onclick = function () {
       var card = $('#share-card');
@@ -5255,6 +5334,7 @@
     html += '</div>'; // .scoring-view
     app.innerHTML = html;
     wireShareCard(app, scoringShareInfo);
+    wireCommentaryFilters(app);
 
     // Impact player bring-in (FR-SCO-38): pick who is replaced
     // (ineligible players disabled with the reason), confirm, then

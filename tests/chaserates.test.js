@@ -303,10 +303,10 @@ test('UI wiring: script order, hooks, i18n parity, version', () => {
     eq(i18n.split("'" + k + "'").length - 1, 2, 'i18n parity for ' + k);
   });
 
-  eq(pkg.version, '9.42.0', 'version bumped');
+  eq(pkg.version, '9.43.0', 'version bumped');
   has(pkg.scripts.test, 'tests/chaserates.test.js', 'test wired into npm test');
   has(srs, 'FR-SCO-43', 'SRS requirement present');
-  has(srs, '2.41.0', 'SRS version bumped');
+  has(srs, '2.42.0', 'SRS version bumped');
   has(readme, 'v9.41.0', 'README whats-new');
   has(readme, 'Chase rate tracker', 'README names the feature');
 });
