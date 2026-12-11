@@ -632,6 +632,22 @@ th, td { padding: .45rem .5rem; }
 .toss-env-label { display: block; font-size: .78rem; font-weight: 700;
   letter-spacing: var(--label-spacing); text-transform: uppercase; color: var(--muted); }
 .toss-env-value { display: block; font-size: 1.35rem; font-weight: 800; color: var(--ink); }
+/* live MVP race (FR-STA-42…44): leader hero, proportional bars,
+   lead-change list — hub tokens only */
+.livemvp-hero { display: flex; gap: .7rem; align-items: center; background: var(--surface-alt);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .8rem; margin: .4rem 0 .7rem; }
+.livemvp-leader { font-size: 1.05rem; font-weight: 800; color: var(--ink); }
+.livemvp-sub { color: var(--muted); font-size: .9rem; }
+.livemvp-bars { display: flex; flex-direction: column; gap: .3rem; margin: 0 0 .7rem; }
+.livemvp-bar-row { display: flex; align-items: center; gap: .6rem; }
+.livemvp-bar-name { flex: 0 0 8.5rem; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.livemvp-bar-track { flex: 1; height: .8rem; background: var(--surface-alt); border: 1px solid var(--line); border-radius: var(--pill-radius); overflow: hidden; }
+.livemvp-bar { display: block; height: 100%; border-radius: var(--pill-radius); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.livemvp-bar-pts { flex: 0 0 3rem; text-align: right; font-weight: 800; color: var(--ink); font-variant-numeric: var(--num-variant); }
+.livemvp-leader-row { background: var(--accent-soft-bg); }
+.livemvp-badge { background: var(--brand); color: var(--on-brand); }
+.livemvp-changes { margin: .3rem 0 .6rem; padding-left: 1.3rem; }
+.livemvp-changes li { margin: .25rem 0; }
 /* venue insights (FR-STA-39…41): per-venue cards reusing the
    toss split bar + environment tiles, hub tokens only */
 .venue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: .8rem; margin: .4rem 0 .6rem; }

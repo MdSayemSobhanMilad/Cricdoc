@@ -4332,6 +4332,21 @@
     });
   }
 
+  // Live MVP race (FR-STA-42…44): who is winning Man of the Match
+  // right now, replayed ball by ball through the MoM impact
+  // formula. Shown on the match page and the scoring page.
+  function liveMvpBlockHTML(t, m, score) {
+    if (typeof LiveMvp === 'undefined' || !score) return '';
+    var race = LiveMvp.computeLiveMvp(m, score, {
+      settings: effSettings(t, m), playerNames: playerNamesMap(t), teamNames: teamNamesMap(t)
+    });
+    return LiveMvp.raceHTML(race, {
+      t: T, num: num,
+      avatar: function (pid, tid) { return playerAvatarFor(t, pid, null, 'sm'); },
+      teamColor: function (tid) { return teamColor(t, tid); }
+    });
+  }
+
   function inningsScorecardHTML(t, m, innMeta, state, opts) {
     var s = Scoring.summary(state);
     var batTeam = teamName(t, innMeta.battingTeamId);
@@ -4809,6 +4824,7 @@
     if (shareInfo) html += Share.shareCardHTML(shareInfo);
     if (m.result) html += '<div class="result-banner">' + ic('trophy') + esc(m.result.text) + '</div>';
     html += momCardHTML(t, m);
+    html += liveMvpBlockHTML(t, m, score);
     var reportInfo = matchReportInfo(t, m, score);
     html += matchReportCardHTML(reportInfo);
     if (m.status === 'completed' && can('match.score', { match: m, tournament: t })) {
@@ -5034,6 +5050,7 @@
         ? Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeamName, teamNames: teamNamesMap(t, m) })
         : '') +
       winPredictorBlockHTML(t, m, innMeta, state) +
+      liveMvpBlockHTML(t, m, score) +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
       // the crease (incl. while choosing the next bowler); hidden while
