@@ -364,6 +364,29 @@
     }
   }
 
+  /* ---------- Tournament summary PDF download (FR-PDF-11…13) ---------- */
+  // The Awards tab passes its already-loaded matches and scores;
+  // the summary model derives everything from them locally.
+  function downloadTournamentSummaryPdf(t, matches, scores) {
+    try {
+      if (!Pdf || typeof TournamentSummary === 'undefined') throw new Error('Summary PDF module unavailable');
+      var model = TournamentSummary.buildSummaryModel(t, matches, scores || {},
+        { globalSettings: Storage.loadSettings(), settings: effSettings(t, null), generatedAt: new Date() });
+      var bytes = Pdf.buildTournamentSummaryPdf(model);
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = Pdf.tournamentSummaryFilename(model);
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+      toast(T('summary.downloaded'));
+    } catch (e) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('CricMan: tournament summary PDF generation failed for tournament ' + (t && t.id), e);
+      }
+      toast(T('summary.failed'), 'error');
+    }
+  }
+
   /* ---------- scoring state helpers ---------- */
   function inningsConfig(t, m, innMeta) {
     return Scoring.configForInnings(innMeta, effSettings(t, m), playerNamesMap(t));
@@ -2683,10 +2706,20 @@
     model.awards.forEach(function (a) { byKey[a.key] = a; });
     var champ = byKey.champion, runner = byKey.runnerUp, pott = byKey.playerOfTournament;
 
-    var html = '<h2>' + ic('trophy') + 'Awards ceremony</h2>';
+    var summaryCard = '<div class="card summary-pdf-card"><h3>' + ic('book') + T('summary.pdfTitle') + '</h3>' +
+      '<p class="small muted">' + T('summary.pdfNote') + '</p>' +
+      '<div class="row no-print"><button class="btn btn-primary" id="btn-summary-pdf">' + ic('download') +
+      T('summary.pdfBtn') + '</button></div></div>';
+    function wireSummaryPdf() {
+      var btn = $('#btn-summary-pdf', body);
+      if (btn) btn.onclick = function () { downloadTournamentSummaryPdf(t, matches, scores); };
+    }
+
+    var html = '<h2>' + ic('trophy') + 'Awards ceremony</h2>' + summaryCard;
     if (!model.completedMatches) {
       body.innerHTML = html + '<div class="empty">Awards appear after the first completed match. ' +
         'The Champion, Player of the Tournament, Best Batter, Best Bowler and more will fill in automatically.</div>';
+      wireSummaryPdf();
       return;
     }
     if (!model.ready) {
@@ -2821,6 +2854,7 @@
       '<button class="btn" id="btn-awards-copy">' + ic('share') + 'Copy winners list</button></div></div>';
 
     body.innerHTML = html;
+    wireSummaryPdf();
     var printBtn = $('#btn-awards-print', body);
     if (printBtn) printBtn.onclick = function () { window.print(); };
     var totBtn = $('#btn-tot-copy', body);

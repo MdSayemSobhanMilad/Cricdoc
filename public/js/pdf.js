@@ -12,7 +12,15 @@
  *   assembleScorecardModel(opts) -> plain model (see below)
  *   buildScorecardPdf(model)     -> Uint8Array (PDF bytes)
  *   scorecardFilename(model)     -> "scorecard-a-vs-b-2026-12-16.pdf"
+ *   buildTournamentSummaryPdf(model) -> Uint8Array (PDF bytes)
+ *   tournamentSummaryFilename(model) -> "<tournament>-summary.pdf"
  *   sanitize(str)                -> WinAnsi-safe string
+ *
+ * The tournament summary model is assembled by
+ * js/tournamentsummary.js (cover facts, points table(s), knockout
+ * results, awards, top stats, records, Team of the Tournament);
+ * layoutTournamentSummary renders it with the same Builder
+ * primitives as the scorecard.
  *
  * Model shape:
  * {
@@ -1006,16 +1014,272 @@
       });
     }
 
-    // Footers (second pass: total page count now known).
+    addFooters(b, model.generatedAt || '');
+    return b.pages;
+  }
+
+  // Footers (second pass: total page count now known).
+  function addFooters(b, generatedText) {
     var total = b.pages.length;
     b.pages.forEach(function (ops, i) {
-      var left = 'Generated ' + (model.generatedAt || '') + ' · CricMan';
+      var left = 'Generated ' + generatedText + ' · CricMan';
       ops.push('0.4 w ' + fmt(LEFT) + ' 40 m ' + fmt(RIGHT) + ' 40 l S');
       ops.push('BT /F1 7.5 Tf ' + fmt(LEFT) + ' 28 Td (' + escapePdfText(sanitize(left)) + ') Tj ET');
       var pg = 'Page ' + (i + 1) + ' of ' + total;
       ops.push('BT /F1 7.5 Tf ' + fmt(RIGHT - textWidth(pg, 7.5)) + ' 28 Td (' + escapePdfText(pg) + ') Tj ET');
     });
+  }
+
+  /* ---------- tournament summary layout (v9.42.0) ---------- */
+
+  // Rank rides in the name cell ("1. Red Tigers") so the avatar
+  // chip shift lands on the name column, like the scorecard tables.
+  var SUMMARY_POINTS_COLS = [
+    { title: 'Team', x: 0, w: 210, align: 'left' },
+    { title: 'P', x: 212, w: 28, align: 'right' },
+    { title: 'W', x: 242, w: 28, align: 'right' },
+    { title: 'L', x: 272, w: 28, align: 'right' },
+    { title: 'T', x: 302, w: 28, align: 'right' },
+    { title: 'NR', x: 332, w: 32, align: 'right' },
+    { title: 'Pts', x: 366, w: 36, align: 'right' },
+    { title: 'NRR', x: 404, w: 58, align: 'right' },
+    { title: 'Form', x: 464, w: 59, align: 'right' }
+  ];
+  var SUMMARY_BATTING_COLS = [
+    { title: 'Player', x: 0, w: 174, align: 'left' },
+    { title: 'Team', x: 176, w: 110, align: 'left' },
+    { title: 'Runs', x: 288, w: 44, align: 'right' },
+    { title: 'Inns', x: 334, w: 36, align: 'right' },
+    { title: 'HS', x: 372, w: 40, align: 'right' },
+    { title: 'Ave', x: 414, w: 48, align: 'right' },
+    { title: 'SR', x: 464, w: 59, align: 'right' }
+  ];
+  var SUMMARY_BOWLING_COLS = [
+    { title: 'Player', x: 0, w: 174, align: 'left' },
+    { title: 'Team', x: 176, w: 110, align: 'left' },
+    { title: 'Wkts', x: 288, w: 44, align: 'right' },
+    { title: 'Overs', x: 334, w: 48, align: 'right' },
+    { title: 'BBI', x: 384, w: 44, align: 'right' },
+    { title: 'Econ', x: 430, w: 44, align: 'right' },
+    { title: 'Ave', x: 476, w: 47, align: 'right' }
+  ];
+  var SUMMARY_MVP_COLS = [
+    { title: 'Player', x: 0, w: 174, align: 'left' },
+    { title: 'Team', x: 176, w: 110, align: 'left' },
+    { title: 'MVP pts', x: 288, w: 56, align: 'right' },
+    { title: 'MoM', x: 346, w: 44, align: 'right' },
+    { title: 'Runs', x: 392, w: 48, align: 'right' },
+    { title: 'Wkts', x: 442, w: 81, align: 'right' }
+  ];
+
+  function playerChips(rows) {
+    return (rows || []).map(function (r) {
+      return { initials: initialsPdf(r.name || ''), color: r.color };
+    });
+  }
+
+  function layoutTournamentSummary(model) {
+    model = model || {};
+    var b = new Builder();
+    // Hero band: hub gradient with white text.
+    var heroH = 104;
+    b.ensure(heroH + 10);
+    b.heroBand(b.y, heroH);
+    var hy = b.y - 20;
+    b.textFill(LEFT + 14, hy, 'TOURNAMENT SUMMARY', 8.5, true, '#FFC1D9');
+    hy -= 20;
+    b.textFill(LEFT + 14, hy, truncateToWidth(model.tournamentName || 'Tournament', CONTENT_W - 28, 16), 16, true, '#FFFFFF');
+    hy -= 17;
+    var metaBits = [];
+    if (model.datesLine) metaBits.push(model.datesLine);
+    if (model.format) metaBits.push(model.format);
+    if (metaBits.length) {
+      b.textFill(LEFT + 14, hy, truncateToWidth(metaBits.join(' · '), CONTENT_W - 28, 9), 9, false, '#DCE6F5');
+      hy -= 16;
+    }
+    if (model.champion && model.champion.name) {
+      b.avatarChip(LEFT + 14, hy - 2, teamInitialsPdf(model.champion.name), model.champion.color, 22);
+      b.textFill(LEFT + 41, hy - 2, truncateToWidth('Champion: ' + model.champion.name, CONTENT_W - 55, 11.5), 11.5, true, '#FFFFFF');
+    } else if (!model.hasPlayed) {
+      b.textFill(LEFT + 14, hy - 2, 'No matches played yet', 11, true, '#FFFFFF');
+    } else if (model.leagueLeader && model.leagueLeader.name) {
+      b.textFill(LEFT + 14, hy - 2, truncateToWidth('League leader so far: ' + model.leagueLeader.name, CONTENT_W - 28, 11), 11, true, '#FFFFFF');
+    } else {
+      b.textFill(LEFT + 14, hy - 2, 'Champion to be decided', 11, true, '#FFFFFF');
+    }
+    b.y -= heroH + 8;
+
+    // Status banner (final / provisional / not started).
+    if (model.statusLine) {
+      var bannerLines = wrapText(model.statusLine, CONTENT_W - 20, 10);
+      var bannerH = bannerLines.length * 13 + 10;
+      b.ensure(bannerH + 4);
+      b.fillRect(LEFT, b.y + 3, CONTENT_W, bannerH, '#FCE4EC');
+      b.fillRect(LEFT, b.y + 3, 4, bannerH, MAGENTA);
+      bannerLines.forEach(function (ln, i) {
+        b.textFill(LEFT + 10, b.y - 11 - i * 13, ln, 10, true, '#880E4F');
+      });
+      b.y -= bannerH + 4;
+    }
+
+    // Cover facts.
+    var facts = 'Teams: ' + (model.teamsCount || 0) + ' · Matches played: ' +
+      (model.completedMatches || 0) + ' of ' + (model.totalMatches || 0);
+    b.line(facts, 10, true, 1);
+    if (model.champion && model.champion.detail) {
+      b.wrapped('Champion — ' + model.champion.name + ': ' + model.champion.detail, 9.5, false, 1);
+    }
+    if (model.runnerUp && model.runnerUp.name) {
+      b.wrapped('Runner-up: ' + model.runnerUp.name +
+        (model.runnerUp.detail ? ' — ' + model.runnerUp.detail : ''), 9.5, false, 1);
+    }
+    if (model.finalLine) b.wrapped('Final: ' + model.finalLine, 9.5, true, 1);
+
+    if (!model.hasPlayed) {
+      b.section('Tournament summary', NAVY);
+      b.wrapped('No matches played yet. The points table below lists every team; the awards, ' +
+        'top stats, tournament records and Team of the Tournament sections fill in automatically ' +
+        'once matches are completed. Download this summary again at any time — it always reflects ' +
+        'the matches scored so far.', 9.5, false, 2);
+    }
+
+    // Points table(s).
+    b.section('Points table', NAVY);
+    (model.pointsTables || []).forEach(function (table) {
+      if (model.grouped || (table.title && table.title !== 'Points table')) {
+        b.line(table.title, 10.5, true, 1);
+      }
+      if (!table.rows || !table.rows.length) {
+        b.line('No teams in this tournament yet.', 9.5, false, 2);
+        return;
+      }
+      b.table(SUMMARY_POINTS_COLS, table.rows.map(function (r) {
+        return [r.position + '. ' + r.name, String(r.P), String(r.W), String(r.L),
+          String(r.T), String(r.NR), String(r.Pts), r.nrr, r.form || '—'];
+      }), table.rows.map(function (r) {
+        return { initials: teamInitialsPdf(r.name || ''), color: r.color };
+      }), { headerColor: NAVY });
+    });
+    if (model.pointsNote) b.wrapped(model.pointsNote, 8, false, 2);
+
+    // Results summary: knockouts and the final.
+    b.section('Results summary', NAVY);
+    var koLines = model.knockoutLines || [];
+    if (koLines.length) {
+      var lastRound = null;
+      koLines.forEach(function (k) {
+        if (k.round !== lastRound) { b.line(k.round, 10.5, true, 1); lastRound = k.round; }
+        var text = (k.label && k.label !== k.round ? k.label + ': ' : '') + k.title +
+          ' — ' + k.outcome + (k.meta ? ' (' + k.meta + ')' : '');
+        b.wrapped(text, 9.5, !!k.isFinal, 1);
+      });
+    }
+    if (model.resultsNote) b.wrapped(model.resultsNote, 9.5, false, 2);
+    if (!koLines.length && !model.resultsNote) {
+      b.wrapped('No knockout matches played yet.', 9.5, false, 2);
+    }
+
+    // Awards.
+    b.section('Awards', MAGENTA);
+    if (!model.hasPlayed) {
+      b.wrapped('No awards yet — the Champion, Player of the Tournament, Best Batter, Best Bowler ' +
+        'and the other honours fill in automatically after the first completed match.', 9.5, false, 2);
+    } else {
+      if (model.provisional) {
+        b.wrapped('Provisional — leaders so far; every award becomes final when all matches are completed.', 9, true, 2);
+      }
+      (model.awards || []).forEach(function (a, i) {
+        b.wrapped((i + 1) + '. ' + a.title + ' — ' + a.winner, 10, true, 0);
+        if (a.detail) b.wrapped(a.detail, 9, false, 2);
+      });
+    }
+
+    // Top stats.
+    b.section('Top stats', NAVY);
+    b.ensure(52);
+    b.line('Top batters — most runs', 10.5, true, 1);
+    if (model.topBatting && model.topBatting.length) {
+      b.table(SUMMARY_BATTING_COLS, model.topBatting.map(function (r) {
+        return [r.rank + '. ' + r.name, r.teamName, String(r.runs), String(r.inns), r.hs, r.ave, r.sr];
+      }), playerChips(model.topBatting), { headerColor: NAVY });
+    } else {
+      b.line('No batting figures yet — this fills in after the first completed match.', 9.5, false, 2);
+    }
+    b.ensure(52);
+    b.line('Top bowlers — most wickets', 10.5, true, 1);
+    if (model.topBowling && model.topBowling.length) {
+      b.table(SUMMARY_BOWLING_COLS, model.topBowling.map(function (r) {
+        return [r.rank + '. ' + r.name, r.teamName, String(r.wkts), String(r.overs), r.bbi, r.econ, r.ave];
+      }), playerChips(model.topBowling), { headerColor: NAVY });
+    } else {
+      b.line('No bowling figures yet — this fills in after the first completed match.', 9.5, false, 2);
+    }
+    b.ensure(52);
+    b.line('MVP leaderboard — Player of the Tournament race', 10.5, true, 1);
+    if (model.topMvp && model.topMvp.length) {
+      b.table(SUMMARY_MVP_COLS, model.topMvp.map(function (r) {
+        return [r.rank + '. ' + r.name, r.teamName, String(r.total), String(r.momCount),
+          String(r.runs), String(r.wickets)];
+      }), playerChips(model.topMvp), { headerColor: NAVY });
+      b.wrapped('MVP points add up every completed match: Man-of-the-Match impact points plus a ' +
+        'bonus for being named Man of the Match. Super-over balls never count.', 8, false, 2);
+    } else {
+      b.line('No MVP points yet — this fills in after the first completed match.', 9.5, false, 2);
+    }
+
+    // Tournament records.
+    b.section('Tournament records', NAVY);
+    if (!model.hasPlayed) {
+      b.wrapped('No records yet — the record book fills in from completed matches.', 9.5, false, 2);
+    } else {
+      var counts = model.recordCounts || {};
+      b.line('Fifties: ' + (counts.fifties || 0) + ' · Hundreds: ' + (counts.hundreds || 0) +
+        ' · Five-wicket hauls: ' + (counts.fiveFors || 0), 9.5, true, 2);
+      (model.records || []).forEach(function (r) {
+        if (!r.holder || r.holder === '—') {
+          b.wrapped(r.title + ' — not set yet', 9.5, false, 1);
+          return;
+        }
+        b.wrapped(r.title + ' — ' + r.holder, 10, true, 0);
+        b.wrapped(r.figure + (r.detail ? ' · ' + r.detail : ''), 9, false, 2);
+      });
+      b.wrapped('Only completed matches count, and super-over balls never count. Equal figures ' +
+        'break by the better supporting figure, then by the earliest date.', 8, false, 2);
+    }
+
+    // Team of the Tournament.
+    b.section('Team of the Tournament', MAGENTA);
+    var tot = model.teamOfTournament || {};
+    if (!tot.xi || !tot.xi.length) {
+      b.wrapped('No Team of the Tournament yet — the best team so far is picked automatically ' +
+        'once matches are completed.', 9.5, false, 2);
+    } else {
+      if (!tot.decided) {
+        b.wrapped('Provisional — the team so far; it is decided when every match is completed.', 9, true, 2);
+      }
+      tot.xi.forEach(function (r) {
+        var marks = (r.isCaptain ? ' (C)' : '') + (r.isKeeper ? ' (wk)' : '');
+        b.wrapped(r.battingOrder + '. ' + r.name + marks + ' — ' + r.teamName + ' · ' +
+          r.roleLabel + ' · ' + r.mvpTotal + ' MVP points', 9.5, true, 0);
+        if (r.detail) b.wrapped(r.detail, 8.5, false, 2);
+      });
+      if (tot.reserves && tot.reserves.length) {
+        b.wrapped('Reserves: ' + tot.reserves.join(', '), 9, false, 2);
+      }
+      if (tot.selectionNote) b.wrapped(tot.selectionNote, 8, false, 2);
+    }
+
+    addFooters(b, formatGeneratedAt(model.generatedAt));
     return b.pages;
+  }
+
+  function tournamentSummaryFilename(model) {
+    model = model || {};
+    // A name with no Latin letters/digits (e.g. Bangla only) slugs
+    // to nothing; fall back to a plain "tournament" prefix.
+    var s = sanitize(String(model.tournamentName || '')).toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    return (s || 'tournament') + '-summary.pdf';
   }
 
   /* ---------- PDF serialization ---------- */
@@ -1070,10 +1334,16 @@
     return buildPdfFromPages(layoutScorecard(model || {}));
   }
 
+  function buildTournamentSummaryPdf(model) {
+    return buildPdfFromPages(layoutTournamentSummary(model || {}));
+  }
+
   var api = {
     assembleScorecardModel: assembleScorecardModel,
     buildScorecardPdf: buildScorecardPdf,
     scorecardFilename: scorecardFilename,
+    buildTournamentSummaryPdf: buildTournamentSummaryPdf,
+    tournamentSummaryFilename: tournamentSummaryFilename,
     sanitize: sanitize,
     mvpRowsFromRanked: mvpRowsFromRanked,
     _initials: initialsPdf,

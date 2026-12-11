@@ -680,6 +680,11 @@
       'csv.scorecard': 'Scorecard CSV',
       'csv.downloaded': 'CSV downloaded — it opens in Excel, Sheets or any spreadsheet.',
       'csv.noData': 'Nothing to export yet — this CSV fills in once there is data to show.',
+      'summary.pdfTitle': 'Tournament summary PDF',
+      'summary.pdfNote': 'One printable pack: the points table, knockout results, awards, top stats, tournament records and the Team of the Tournament — always reflecting the matches scored so far.',
+      'summary.pdfBtn': 'Download summary PDF',
+      'summary.downloaded': 'Tournament summary PDF downloaded.',
+      'summary.failed': 'Could not generate the summary PDF.',
       'lang.english': 'English',
       'lang.bangla': 'বাংলা'
     },
@@ -1337,6 +1342,11 @@
       'csv.scorecard': 'স্কোরকার্ড CSV',
       'csv.downloaded': 'CSV ডাউনলোড হয়েছে — Excel, Sheets বা যেকোনো স্প্রেডশিটে খুলবে।',
       'csv.noData': 'এখনো রপ্তানির কিছু নেই — দেখানোর মতো তথ্য এলেই এই CSV তৈরি হবে।',
+      'summary.pdfTitle': 'টুর্নামেন্ট সারসংক্ষেপ PDF',
+      'summary.pdfNote': 'একটি ছাপানো যায় এমন প্যাক: পয়েন্ট টেবিল, নকআউট ফলাফল, পুরস্কার, সেরা পরিসংখ্যান, টুর্নামেন্ট রেকর্ড ও টুর্নামেন্টের সেরা দল — সবসময় এখন পর্যন্ত স্কোর করা ম্যাচ অনুযায়ী।',
+      'summary.pdfBtn': 'সারসংক্ষেপ PDF ডাউনলোড করুন',
+      'summary.downloaded': 'টুর্নামেন্ট সারসংক্ষেপ PDF ডাউনলোড হয়েছে।',
+      'summary.failed': 'সারসংক্ষেপ PDF তৈরি করা যায়নি।',
       'lang.english': 'English',
       'lang.bangla': 'বাংলা'
     }
