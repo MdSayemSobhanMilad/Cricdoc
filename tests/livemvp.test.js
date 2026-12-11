@@ -269,7 +269,7 @@ test('UI wiring: script loaded, scorecard + scoring hooks, i18n parity, SRS + ve
     ok(i18n.split("'" + k + "'").length - 1 >= 2, 'i18n en+bn for ' + k);
   });
   has(srs, 'FR-STA-42');
-  eq(pkg.version, '9.38.0');
+  eq(pkg.version, '9.39.0');
 });
 
 console.log('\nlivemvp: ' + passed + ' passed, ' + failed + ' failed');

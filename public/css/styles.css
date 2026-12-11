@@ -53,6 +53,10 @@
   --num-variant: tabular-nums; --heading-spacing: -.015em; --label-spacing: .05em;
   /* charts (Manhattan + worm; series 1 = innings 1, series 2 = innings 2) */
   --chart-1: #1B4F9C; --chart-2: #C2185B; --chart-wicket: #B91C1C;
+  /* dismissal-mode segments (FR-STA-45…47): hub-aligned series */
+  --dis-bowled: #1B4F9C; --dis-caught: #C2185B; --dis-lbw: #6E0E2E;
+  --dis-runout: #B45309; --dis-stumped: #0F766E; --dis-hitwicket: #64748B;
+  --dis-other: #94A3B8;
 }
 
 html, body { margin: 0; padding: 0; }
@@ -659,6 +663,24 @@ th, td { padding: .45rem .5rem; }
 .venue-perf-title { margin: .6rem 0 .25rem; color: var(--ink); }
 .venue-perf { margin: 0; padding-left: 1.1rem; }
 .venue-hint { color: var(--muted); }
+/* dismissal analysis (FR-STA-45…47): stacked mode-share bar with
+   legend swatches, dominant-mode badge — hub tokens only */
+.dis-bar { display: flex; height: 1.1rem; border-radius: var(--pill-radius);
+  overflow: hidden; border: 1px solid var(--line); background: var(--surface-alt);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dis-seg { min-width: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dis-seg-bowled { background: var(--dis-bowled); }
+.dis-seg-caught { background: var(--dis-caught); }
+.dis-seg-lbw { background: var(--dis-lbw); }
+.dis-seg-runout { background: var(--dis-runout); }
+.dis-seg-stumped { background: var(--dis-stumped); }
+.dis-seg-hitwicket { background: var(--dis-hitwicket); }
+.dis-seg-other { background: var(--dis-other); }
+.dis-legend { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: .45rem 0 .2rem; }
+.dis-swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: var(--radius-sm);
+  margin-right: .35rem; vertical-align: -.08rem;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dis-dominant { background: var(--brand); color: var(--on-brand); }
 
 /* milestones (FR-STA-14…16): live banners + Stats section, hub tokens only */
 .milestone-banners { display: flex; flex-direction: column; gap: .45rem; margin-top: .6rem; }

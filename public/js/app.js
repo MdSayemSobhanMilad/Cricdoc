@@ -1325,8 +1325,9 @@
   }
 
   function viewPlayer(app, key) {
-    var career = loadCareer(app);
-    if (!career) return;
+    var careerData = loadCareerData(app);
+    if (!careerData) return;
+    var career = careerData.career;
     var p = Career.findPlayer(career.players, key);
     if (!p) {
       app.innerHTML = '<div class="empty"><h2>Player not found</h2>' +
@@ -1359,6 +1360,16 @@
       p.field.stumpings + ' stumping(s), ' + p.field.runouts + ' run-out(s)</p></div></div>';
 
     html += formCardHTML(p);
+
+    if (typeof Dismissals !== 'undefined') {
+      var disProfile = Dismissals.playerDismissals(careerData.sources, careerData.scores,
+        { globalSettings: Storage.loadSettings() }, p.key);
+      var disProfileHTML = Dismissals.profileHTML(disProfile, { t: T, num: num });
+      if (disProfileHTML) {
+        html += '<div class="card dismissal-card"><h3>' + ic('target') + T('dismissal.profileTitle') + '</h3>' +
+          disProfileHTML + '</div>';
+      }
+    }
 
     if (typeof Records !== 'undefined') {
       var held = Records.recordsForPlayer(computeRecordsNow(), p.key);
@@ -2512,6 +2523,20 @@
         }
       });
       html += venueHTML || '<div class="empty">' + T('venue.empty') + '</div>';
+      html += '</div>';
+    }
+
+    if (typeof Dismissals !== 'undefined') {
+      var disRes = Dismissals.tournamentDismissals(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card dismissal-card"><h3>' + ic('target') + T('dismissal.title') + '</h3>';
+      var disHTML = Dismissals.tournamentHTML(disRes, {
+        t: T, num: num,
+        playerLink: function (key, name) {
+          if (!key || key.indexOf('id:') === 0) return esc(name);
+          return '<a href="#/player/' + encodeURIComponent(key) + '">' + esc(name) + '</a>';
+        }
+      });
+      html += disHTML || '<div class="empty">' + T('dismissal.empty') + '</div>';
       html += '</div>';
     }
 
