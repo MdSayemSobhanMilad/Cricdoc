@@ -4337,6 +4337,75 @@
     if (urlInput) urlInput.onclick = function () { urlInput.select(); };
   }
 
+  /* ---------- Auto match report (FR-STA-30…32) ---------- */
+  // The report model is pure (js/matchreport.js); the app supplies
+  // names/settings/labels and wires copy/share/print. Card labels
+  // follow the Bangla toggle; the report body stays English, like
+  // the auto-commentary.
+  function matchReportInfo(t, m, score) {
+    if (typeof MatchReport === 'undefined') return null;
+    var ctx = ctxOf(m);
+    var model = MatchReport.buildMatchReport(m, score, {
+      settings: effSettings(t, m), playerNames: playerNamesMap(t), teamNames: teamNamesMap(t),
+      tournamentName: ctx.isStandalone ? 'Standalone match' : t.name,
+      title: matchTitle(t, m),
+      dateLabel: (m.date || '') + (schedTime(m) ? ' · ' + schedTime(m) : '')
+    });
+    return { model: model, text: model.text || '',
+      title: matchTitle(t, m) + ' — Match report',
+      url: (typeof Share !== 'undefined') ? Share.matchUrl(window.location.href, m.id) : '' };
+  }
+  function matchReportCardHTML(info) {
+    if (!info) return '';
+    return MatchReport.reportHTML(info.model, { url: info.url, labels: {
+      title: T('match.report'), afterMatch: T('match.reportAfter'),
+      loading: T('match.loadingScorecard'),
+      turningPoints: T('match.reportTurningPoints'),
+      topPerformers: T('match.reportTopPerformers'),
+      milestones: T('match.milestones'), records: T('match.reportRecords'),
+      copy: T('match.reportCopy'), share: T('match.reportShare'),
+      print: T('match.reportPrint'), note: T('match.reportNote'),
+      mom: T('match.reportMom'), player: T('match.reportPlayer'),
+      team: T('match.reportTeam'), bat: T('match.reportBat'),
+      bowl: T('match.reportBowl'), field: T('match.reportField'),
+      bonus: T('match.reportBonus'), total: T('match.reportTotal'),
+      pts: T('common.pts')
+    } });
+  }
+  function wireMatchReportCard(root, info) {
+    if (!info || !info.model.available) return;
+    var card = $('#match-report', root);
+    if (!card) return;
+    function copyText(text, doneMsg) {
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var okCopy = false;
+        try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+        document.body.removeChild(ta);
+        toast(okCopy ? doneMsg : 'Copy failed — select the report text and copy it manually.', okCopy ? undefined : 'error');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast(doneMsg); }, fallback);
+      } else fallback();
+    }
+    var copyBtn = $('[data-report-copy]', card);
+    if (copyBtn) copyBtn.onclick = function () { copyText(info.text, T('match.reportCopied')); };
+    var nativeBtn = $('[data-report-native]', card);
+    if (nativeBtn) {
+      if (navigator.share) {
+        nativeBtn.onclick = function () {
+          navigator.share({ title: info.title, text: info.text, url: info.url }).catch(function () { /* user cancelled */ });
+        };
+      } else nativeBtn.style.display = 'none';
+    }
+    var printBtn = $('[data-report-print]', card);
+    if (printBtn) printBtn.onclick = function () { window.print(); };
+    var textBox = $('.report-text', card);
+    if (textBox) textBox.onclick = function () { textBox.select(); };
+  }
+
   /* ---------- Shareable standings/stats images (FR-SHA-04…06) ---------- */
   function standingsShareInfo(t) {
     if (typeof ShareImage === 'undefined' || typeof Share === 'undefined') return null;
@@ -4474,6 +4543,8 @@
     if (shareInfo) html += Share.shareCardHTML(shareInfo);
     if (m.result) html += '<div class="result-banner">' + ic('trophy') + esc(m.result.text) + '</div>';
     html += momCardHTML(t, m);
+    var reportInfo = matchReportInfo(t, m, score);
+    html += matchReportCardHTML(reportInfo);
     if (m.status === 'completed' && can('match.score', { match: m, tournament: t })) {
       html += '<p class="small muted no-print">Undo/redo lock once the result is final. To correct this match, an admin, owner, co-owner, or co-organizer can use Reset score above and re-score it.</p>';
     }
@@ -4544,6 +4615,7 @@
     };
     wireScorersPanel(app, t, m);
     wireMoMCard(t, m);
+    wireMatchReportCard(app, reportInfo);
     if (m.status === 'live' && !Backend.isServer()) {
       var lastSeen = score ? score.updatedAt : '';
       pollTimer = setInterval(function () {
