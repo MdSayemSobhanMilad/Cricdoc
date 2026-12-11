@@ -2004,6 +2004,23 @@
     }
     html += '</div>';
 
+    if (typeof TeamOfTournament !== 'undefined') {
+      var totStats = TeamOfTournament.computeTeamOfTournament(t, matches, scores,
+        { globalSettings: Storage.loadSettings(), settings: effSettings(t, null) });
+      if (totStats.xi.length) {
+        var totCaptain = totStats.xi.filter(function (r) { return r.isCaptain; })[0];
+        html += '<div class="card tot-card"><h3>' + ic('trophy') + 'Team of the Tournament' +
+          (totStats.decided ? '' : ' <span class="badge">provisional</span>') + '</h3>' +
+          '<p>' + totStats.xi.map(function (r) {
+            return careerLink(t, r.playerId, r.name) + (r.isCaptain ? ' (C)' : '') + (r.isKeeper ? ' (wk)' : '');
+          }).join(' · ') + '</p>' +
+          '<p class="small muted">Balanced by role from MVP points' +
+          (totCaptain ? ' — captained by ' + esc(totCaptain.name) : '') +
+          '. Full batting order, reasons and reserves on the <a href="#/tournament/' + t.id +
+          '?tab=awards">Awards tab</a>.</p></div>';
+      }
+    }
+
     if (typeof Partnerships !== 'undefined') {
       var hp = Partnerships.highestPartnerships(t, matches, scores, { globalSettings: Storage.loadSettings() });
       html += '<div class="card"><h3>' + ic('users') + 'Highest partnerships</h3>';
@@ -2224,6 +2241,51 @@
       shortlistCard('Most wickets — top three', 'ball', model.shortlists.bowling) +
       shortlistCard('MVP points — top three', 'star', model.shortlists.mvp) + '</div>';
 
+    // Team of the Tournament (FR-AWD-04…06): role-balanced best XI.
+    var tot = TeamOfTournament.computeTeamOfTournament(t, matches, scores,
+      { globalSettings: Storage.loadSettings(), settings: effSettings(t, null) });
+    if (tot.xi.length) {
+      var captain = tot.xi.filter(function (r) { return r.isCaptain; })[0];
+      var keeper = tot.xi.filter(function (r) { return r.isKeeper; })[0];
+      var bal = tot.balance;
+      var balParts = [];
+      if (bal.batter) balParts.push(bal.batter + (bal.batter === 1 ? ' batter' : ' batters'));
+      if (bal.keeper) balParts.push('1 wicket-keeper');
+      if (bal.allrounder) balParts.push(bal.allrounder + (bal.allrounder === 1 ? ' all-rounder' : ' all-rounders'));
+      if (bal.bowler) balParts.push(bal.bowler + (bal.bowler === 1 ? ' bowler' : ' bowlers'));
+      html += '<div class="card tot-card"><h3>' + ic('trophy') + 'Team of the Tournament' +
+        (tot.decided ? '' : ' <span class="badge">provisional</span>') + '</h3>' +
+        '<p class="small muted">The best ' + tot.xi.length + ' of the tournament so far, balanced by role — ' +
+        esc(balParts.join(' · ')) + ' · ' + bal.bowlingOptions + ' bowling options · players from ' +
+        tot.countsByTeam.length + (tot.countsByTeam.length === 1 ? ' team' : ' teams') +
+        (tot.countsByTeam.length ? ' (' + tot.countsByTeam.map(function (c) {
+          return esc(c.name) + ' ' + c.count; }).join(', ') + ')' : '') + '.</p>' +
+        (captain ? '<p>' + playerAvatarFor(t, captain.playerId, captain.name, 'lg') +
+          '<strong>Captain: ' + careerLink(t, captain.playerId, captain.name) + '</strong> (' +
+          esc(captain.teamName || '—') + ') — the highest MVP points in the team.' +
+          (keeper ? ' <strong>Wicket-keeper: ' + careerLink(t, keeper.playerId, keeper.name) + '</strong>.' : '') +
+          '</p>' : '') +
+        '<div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Role</th>' +
+        '<th>Why picked</th><th class="num">MVP pts</th></tr></thead><tbody>' +
+        tot.xi.map(function (r) {
+          return '<tr' + (r.isCaptain ? ' class="tot-captain"' : '') + '><td class="num">' + r.battingOrder +
+            '</td><td>' + playerAvatarFor(t, r.playerId, r.name, 'sm') + '<strong>' +
+            careerLink(t, r.playerId, r.name) + '</strong>' +
+            (r.isCaptain ? ' <span class="badge tot-badge">C</span>' : '') +
+            (r.isKeeper ? ' <span class="badge">wk</span>' : '') +
+            '</td><td>' + esc(r.teamName || '—') + '</td><td>' + esc(r.roleLabel) + '</td><td>' +
+            esc(r.reason) + '<br><span class="small muted">' + esc(r.detail) + '</span></td>' +
+            '<td class="num">' + r.mvpTotal + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (tot.shortfalls.length ? '<p class="small muted">' + esc(tot.shortfalls.join(' ')) + '</p>' : '') +
+        (tot.reserves.length ? '<p class="small"><strong>Reserves:</strong> ' + tot.reserves.map(function (r) {
+          return careerLink(t, r.playerId, r.name) + ' <span class="small muted">(' + esc(r.teamName || '—') +
+            ', ' + esc(r.roleLabel) + ')</span>'; }).join(' · ') + '</p>' : '') +
+        '<p class="small muted">' + esc(tot.selectionNote) + '</p>' +
+        '<div class="row no-print"><button class="btn" id="btn-tot-copy">' + ic('share') +
+        'Copy Team of the Tournament</button></div></div>';
+    }
+
     // Printable ceremony sheet: numbered announcement order.
     html += '<div class="card awards-sheet"><h3>' + ic('trophy') + 'Ceremony announcement order</h3>' +
       '<p class="small muted no-print">Read these out in order at prize-giving, or print this page for the presenter. ' +
@@ -2245,6 +2307,22 @@
     body.innerHTML = html;
     var printBtn = $('#btn-awards-print', body);
     if (printBtn) printBtn.onclick = function () { window.print(); };
+    var totBtn = $('#btn-tot-copy', body);
+    if (totBtn) totBtn.onclick = function () {
+      var text = TeamOfTournament.teamText(t, tot);
+      function totFallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var okCopy = false;
+        try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+        document.body.removeChild(ta);
+        toast(okCopy ? 'Team of the Tournament copied — paste it into your group chat.' : 'Copy failed — select the text and copy it manually.', okCopy ? undefined : 'error');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast('Team of the Tournament copied — paste it into your group chat.'); }, totFallback);
+      } else totFallback();
+    };
     var copyBtn = $('#btn-awards-copy', body);
     if (copyBtn) copyBtn.onclick = function () {
       var text = Awards.ceremonyText(t, model);

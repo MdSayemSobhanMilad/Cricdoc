@@ -528,6 +528,11 @@ th, td { padding: .45rem .5rem; }
 .awards-shortlist { margin: .4rem 0 0; padding-left: 1.3rem; }
 .awards-shortlist li { margin: .35rem 0; }
 .awards-sheet table td { vertical-align: middle; }
+/* Team of the Tournament (FR-AWD-04…06): captain row + badge in hub tokens */
+.tot-card { border-left: 4px solid var(--brand); }
+.tot-card table td { vertical-align: middle; }
+.tot-captain { background: var(--accent-soft-bg); }
+.tot-badge { background: var(--brand); color: var(--on-brand); }
 .mvp-breakdown summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 .mvp-breakdown { margin-top: .5rem; }
 /* partnership stands (FR-STA-12…13): milestone rows tinted with hub tokens */
