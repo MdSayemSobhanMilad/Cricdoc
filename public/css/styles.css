@@ -389,6 +389,29 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .chart-data { margin-top: .8rem; }
 .chart-data summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 
+/* Player form graph (v9.34.0) — hub tokens only. */
+.form-card .form-badges { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .2rem 0 .6rem; }
+.form-badge { display: inline-flex; align-items: center; gap: .3rem; }
+.form-badge-hot { background: var(--brand); color: var(--on-brand); }
+.form-badge-steady { background: var(--badge-bg); color: var(--badge-text); }
+.form-badge-cold { background: var(--navy); color: var(--header-text); }
+.form-badge-new { background: var(--accent-soft-bg); color: var(--accent-soft-text); }
+.form-spark { display: block; max-width: 100%; height: auto; }
+.form-spark-line { fill: none; stroke: var(--chart-2); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.form-spark-area { fill: var(--chart-2); opacity: .16; stroke: none; }
+.form-spark-point { fill: var(--chart-2); stroke: var(--card); stroke-width: 1; }
+.form-spark-notout { fill: var(--card); stroke: var(--chart-1); stroke-width: 2; }
+.form-spark-bar { fill: var(--chart-1); }
+.form-spark-bar-zero { fill: var(--muted); opacity: .5; }
+.form-spark-axis { stroke: var(--line); stroke-width: 1; }
+.form-spark-value { fill: var(--ink); font-size: 9px; font-weight: 700; }
+.form-spark-empty-line { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.form-spark-empty-text { fill: var(--muted); font-size: 10px; font-weight: 600; }
+.form-scores { font-weight: 700; margin: .3rem 0; }
+.form-trend-cell { min-width: 72px; }
+.form-inform-list { margin: .3rem 0 .3rem 1.2rem; padding: 0; }
+.form-inform-list li { margin: .45rem 0; }
+
 /* Scoring pad — big, thumb-friendly */
 .score-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: .8rem 0; }
 .score-btn { font-size: 1.5rem; font-weight: 800; padding: 1rem .4rem; border-radius: var(--score-btn-radius); border: 2px solid var(--line);
@@ -675,6 +698,7 @@ th, td { padding: .45rem .5rem; }
   table { font-size: .82rem; }
   .commentary-scroll { max-height: none; overflow: visible; }
   .commentary-line { break-inside: avoid; }
+  .form-card { break-inside: avoid; }
   .pad-big .ball-card { position: static; box-shadow: none; }
   .compare-hero { background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: none; }
   .compare-name a { color: var(--ink); }

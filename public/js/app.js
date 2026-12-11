@@ -1128,6 +1128,71 @@
     return '<a href="#/player/' + encodeURIComponent(Career.keyForName(name)) + '">' + esc(name) + '</a>';
   }
   function cnum(v, digits) { return v == null ? '—' : Number(v).toFixed(digits == null ? 2 : digits); }
+
+  /* ---------- Player form graph (v9.34.0) ---------- */
+  // All form figures come from js/playerform.js over the loaded
+  // career data (same visible scope as the Players page).
+  function formBadgeHTML(badge) {
+    var icons = { hot: 'fire', steady: 'target', cold: 'chartDown', new: 'sparkles' };
+    var b = icons[badge] ? badge : 'new';
+    return '<span class="badge form-badge form-badge-' + b + '">' + ic(icons[b]) + T('form.' + b) + '</span>';
+  }
+  function formColorFor(p) {
+    var teamName0 = p.teams && p.teams[0] && p.teams[0].teamName;
+    return teamName0 ? TeamColors.fallbackColor(teamName0) : null;
+  }
+  function fnum(v, digits) { return v == null ? '—' : num(Number(v).toFixed(digits == null ? 2 : digits)); }
+  function formBatSpark(p, form, small) {
+    var scores = form.batting.last5.map(function (x) { return PlayerForm.scoreText(x); }).join(', ');
+    return PlayerForm.battingSparklineSVG(form.batting.last5, {
+      width: small ? 64 : 260, height: small ? 20 : 64, color: formColorFor(p),
+      title: T('form.sparkBatTitle', { name: p.name, scores: scores || T('form.emptySpark') }),
+      emptyText: T('form.emptySpark') });
+  }
+  function formCardHTML(p) {
+    if (typeof PlayerForm === 'undefined') return '';
+    var form = PlayerForm.formForPlayer(p);
+    var color = formColorFor(p);
+    var batScores = form.batting.last5.map(function (x) { return PlayerForm.scoreText(x); });
+    var bowlFigures = form.bowling.last5.map(function (x) { return PlayerForm.figureText(x); });
+    var html = '<div class="card form-card"><h3>' + ic('bolt') + T('form.title') + '</h3>' +
+      '<div class="form-badges"><span>' + T('form.overall') + ' ' + formBadgeHTML(form.overall) + '</span>' +
+      '<span>' + T('form.batting') + ' ' + formBadgeHTML(form.batting.badge) + '</span>' +
+      '<span>' + T('form.bowling') + ' ' + formBadgeHTML(form.bowling.badge) + '</span></div>' +
+      '<div class="grid grid-2">' +
+      '<div><h4>' + ic('bat') + T('form.batting') + '</h4>' + formBatSpark(p, form, false) +
+      (batScores.length
+        ? '<p class="form-scores">' + esc(num(batScores.join(' · '))) + '</p>' +
+          '<p class="small muted">' + T('form.last5Runs', { n: form.batting.last5Agg.runs }) + ' · ' +
+          T('form.notOutNote') + '</p>'
+        : '<p class="small muted">' + T('form.noBatting') + '</p>') +
+      (form.batting.dnbCount ? '<p class="small muted">' + T('form.dnbNote', { n: form.batting.dnbCount }) + '</p>' : '') +
+      (form.batting.streak ? '<p class="small">' + ic('bolt') + T('form.streakBat', { n: form.batting.streak }) + '</p>' : '') +
+      '</div>' +
+      '<div><h4>' + ic('ball') + T('form.bowling') + '</h4>' +
+      PlayerForm.bowlingSparklineSVG(form.bowling.last5, { color: color,
+        title: T('form.sparkBowlTitle', { name: p.name, scores: bowlFigures.join(', ') || T('form.emptySpark') }),
+        emptyText: T('form.emptySpark') }) +
+      (bowlFigures.length
+        ? '<p class="form-scores">' + esc(num(bowlFigures.join(' · '))) + '</p>' +
+          '<p class="small muted">' + T('form.last5Wkts', { n: form.bowling.last5Agg.wickets }) + '</p>'
+        : '<p class="small muted">' + T('form.noBowling') + '</p>') +
+      (form.bowling.streak ? '<p class="small">' + ic('bolt') + T('form.streakBowl', { n: form.bowling.streak }) + '</p>' : '') +
+      '</div></div>' +
+      '<h4>' + T('form.last5VsCareer') + '</h4><div class="table-wrap"><table><thead><tr><th></th>' +
+      '<th class="num">' + T('form.last5') + '</th><th class="num">' + T('form.career') + '</th></tr></thead><tbody>' +
+      '<tr><td>' + T('form.batting') + ' — ' + T('form.runs') + '</td><td class="num"><strong>' + num(form.batting.last5Agg.runs) + '</strong></td>' +
+      '<td class="num">' + num(form.batting.career.runs) + '</td></tr>' +
+      '<tr><td>' + T('form.batting') + ' — ' + T('form.average') + '</td><td class="num"><strong>' + fnum(form.batting.last5Agg.ave) + '</strong></td>' +
+      '<td class="num">' + fnum(form.batting.career.ave) + '</td></tr>' +
+      '<tr><td>' + T('form.bowling') + ' — ' + T('form.wickets') + '</td><td class="num"><strong>' + num(form.bowling.last5Agg.wickets) + '</strong></td>' +
+      '<td class="num">' + num(form.bowling.career.wickets) + '</td></tr>' +
+      '<tr><td>' + T('form.bowling') + ' — ' + T('form.economy') + '</td><td class="num"><strong>' + fnum(form.bowling.last5Agg.econ) + '</strong></td>' +
+      '<td class="num">' + fnum(form.bowling.career.econ) + '</td></tr>' +
+      '</tbody></table></div>' +
+      '<p class="small muted">' + T('form.badgeNote') + '</p></div>';
+    return html;
+  }
   var CAREER_IDENTITY_NOTE = 'Careers combine every tournament (and standalone matches) you can see. ' +
     'Players are matched across tournaments by name — spelling, spacing and capitalisation aside — ' +
     'so keep a player\u2019s name spelled the same way in every tournament and their career adds up.';
@@ -1167,6 +1232,10 @@
       '</select></div><div id="players-body"></div>';
     app.innerHTML = html;
 
+    var formByKey = {};
+    if (typeof PlayerForm !== 'undefined') {
+      career.players.forEach(function (p) { formByKey[p.key] = PlayerForm.formForPlayer(p); });
+    }
     function teamList(p) {
       var names = [];
       p.teams.forEach(function (t) { if (t.teamName && names.indexOf(t.teamName) === -1) names.push(t.teamName); });
@@ -1183,10 +1252,13 @@
       }
       var directory = Career.sortPlayers(filtered, mode);
       var out = '<div class="card"><h3>All players</h3><div class="table-wrap"><table><thead><tr>' +
-        '<th>Player</th><th>Teams</th><th class="num">Tournaments</th><th class="num">Mat</th><th class="num">Runs</th>' +
+        '<th>Player</th><th>' + T('form.formCol') + '</th><th>' + T('form.trendCol') + '</th><th>Teams</th><th class="num">Tournaments</th><th class="num">Mat</th><th class="num">Runs</th>' +
         '<th class="num">Wkts</th><th class="num">Fielding</th><th class="num">MoM</th></tr></thead><tbody>' +
         directory.map(function (p) {
-          return '<tr><td>' + careerAvatar(p) + '<strong>' + playerLink(p) + '</strong></td><td>' + esc(teamList(p)) + '</td>' +
+          var pf = formByKey[p.key];
+          return '<tr><td>' + careerAvatar(p) + '<strong>' + playerLink(p) + '</strong></td>' +
+            '<td>' + (pf ? formBadgeHTML(pf.overall) : '—') + '</td>' +
+            '<td class="form-trend-cell">' + (pf ? formBatSpark(p, pf, true) : '—') + '</td><td>' + esc(teamList(p)) + '</td>' +
             '<td class="num">' + p.tournamentNames.length + '</td><td class="num">' + p.mat + '</td>' +
             '<td class="num"><strong>' + p.bat.runs + '</strong></td><td class="num"><strong>' + p.bowl.wkts + '</strong></td>' +
             '<td class="num">' + p.field.total + '</td><td class="num">' + p.moms + '</td></tr>';
@@ -1273,6 +1345,8 @@
       ' · Ave ' + cnum(bw.ave) + ' · Econ ' + cnum(bw.econ) + '</p><p class="small muted">' + bw.overs + ' overs, ' + bw.maidens +
       ' maiden(s), ' + bw.fiveWicketHauls + ' five-wicket haul(s) · Fielding: ' + p.field.catches + ' catch(es), ' +
       p.field.stumpings + ' stumping(s), ' + p.field.runouts + ' run-out(s)</p></div></div>';
+
+    html += formCardHTML(p);
 
     if (typeof Records !== 'undefined') {
       var held = Records.recordsForPlayer(computeRecordsNow(), p.key);
@@ -2271,6 +2345,48 @@
       html += '<p class="small muted">' + esc(Mvp.FORMULA_NOTE) + ' Ties break by more Man of the Match awards, then more wickets, then more runs.</p>';
     }
     html += '</div>';
+
+    if (typeof PlayerForm !== 'undefined' && typeof Career !== 'undefined') {
+      var tCareer = Career.computeCareerStats(
+        [{ id: t.id, name: t.name, tournament: t, matches: matches }], scores,
+        { globalSettings: Storage.loadSettings() });
+      var inForm = PlayerForm.tournamentInForm(tCareer.players, t.id, 5);
+      var tPlayerByKey = {};
+      tCareer.players.forEach(function (p) { tPlayerByKey[p.key] = p; });
+      function inFormRow(f, bowling) {
+        var cp = tPlayerByKey[f.key];
+        var pid = cp && cp.playerIds && cp.playerIds[0];
+        var pl = (t.players || []).filter(function (x) { return x.id === pid; })[0];
+        var color = pl ? TeamColors.colorForTeamId(t.teams, pl.teamId) : null;
+        var spark = bowling
+          ? PlayerForm.bowlingSparklineSVG(f.bowling.last5, { width: 64, height: 20, color: color,
+              title: T('form.sparkBowlTitle', { name: f.name, scores: f.bowling.last5.map(function (x) { return PlayerForm.figureText(x); }).join(', ') }),
+              emptyText: T('form.emptySpark') })
+          : PlayerForm.battingSparklineSVG(f.batting.last5, { width: 64, height: 20, color: color,
+              title: T('form.sparkBatTitle', { name: f.name, scores: f.batting.last5.map(function (x) { return PlayerForm.scoreText(x); }).join(', ') }),
+              emptyText: T('form.emptySpark') });
+        var metric = bowling ? T('form.last5Wkts', { n: f.bowling.last5Agg.wickets })
+          : T('form.last5Runs', { n: f.batting.last5Agg.runs });
+        var badge = bowling ? f.bowling.badge : f.batting.badge;
+        return '<li>' + (pid ? playerAvatarFor(t, pid, f.name, 'sm') : '') + '<strong>' +
+          (pid ? careerLink(t, pid, f.name) : esc(f.name)) + '</strong> ' + formBadgeHTML(badge) +
+          ' — ' + esc(metric) + ' ' + spark + '</li>';
+      }
+      html += '<div class="card form-inform-card"><h3>' + ic('fire') + T('form.inFormTitle') + '</h3>';
+      if (!inForm.batters.length && !inForm.bowlers.length) {
+        html += '<div class="empty">' + T('form.noInForm') + '</div>';
+      } else {
+        html += '<div class="grid grid-2">' +
+          '<div><h4>' + ic('bat') + T('form.hotBatters') + '</h4>' +
+          (inForm.batters.length ? '<ol class="form-inform-list">' + inForm.batters.map(function (f) { return inFormRow(f, false); }).join('') + '</ol>'
+            : '<p class="small muted">' + T('form.noBatting') + '</p>') + '</div>' +
+          '<div><h4>' + ic('ball') + T('form.hotBowlers') + '</h4>' +
+          (inForm.bowlers.length ? '<ol class="form-inform-list">' + inForm.bowlers.map(function (f) { return inFormRow(f, true); }).join('') + '</ol>'
+            : '<p class="small muted">' + T('form.noBowling') + '</p>') + '</div></div>' +
+          '<p class="small muted">' + T('form.scopeNote') + '</p>';
+      }
+      html += '</div>';
+    }
 
     if (typeof TeamOfTournament !== 'undefined') {
       var totStats = TeamOfTournament.computeTeamOfTournament(t, matches, scores,
