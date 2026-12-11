@@ -4384,6 +4384,21 @@
     });
   }
 
+  // Chase rate tracker (FR-SCO-43…45): required rate versus
+  // current rate over by over on chase scorecards — the pace
+  // companion to the win predictor. Teams/colours from the
+  // match; labels via T() with Bengali digits in Bangla mode.
+  function chaseRatesBlockHTML(t, m, innMeta, state) {
+    if (typeof ChaseRates === 'undefined' || !state) return '';
+    var batId = innMeta.battingTeamId;
+    var bowlId = batId === m.teamAId ? m.teamBId : m.teamAId;
+    return ChaseRates.chaseRatesHTML(state, {
+      chaseTeam: teamName(t, batId), defendTeam: teamName(t, bowlId),
+      chaseColor: teamColor(t, batId), defendColor: teamColor(t, bowlId),
+      t: T, num: num
+    });
+  }
+
   // Live MVP race (FR-STA-42…44): who is winning Man of the Match
   // right now, replayed ball by ball through the MoM impact
   // formula. Shown on the match page and the scoring page.
@@ -4420,6 +4435,10 @@
     // Live win predictor under the score head (the scoring page
     // shows it in its top card instead, hence hideLatest there).
     if (!(opts && opts.hideLatest)) html += winPredictorBlockHTML(t, m, innMeta, state);
+    // Chase rate tracker under the predictor (shown on the
+    // scoring page's scorecard too, hence not hideLatest-gated;
+    // it returns '' for first innings).
+    html += chaseRatesBlockHTML(t, m, innMeta, state);
     // Impact substitutions in this innings (FR-SCO-38), shown
     // under the score head; markers also ride the batting/bowling
     // rows and the Playing XIs card.
@@ -4541,6 +4560,11 @@
               var predLine = WinPredictor.predictorLine(replayInnings(t, m, inn),
                 teamName(t, inn.battingTeamId), teamName(t, bowlId2));
               if (predLine) chaseText += ' · ' + predLine;
+            }
+            if (typeof ChaseRates !== 'undefined') {
+              var rateLine = ChaseRates.chaseRateLine(replayInnings(t, m, inn),
+                teamName(t, inn.battingTeamId));
+              if (rateLine) chaseText += ' · ' + rateLine;
             }
           }
         });

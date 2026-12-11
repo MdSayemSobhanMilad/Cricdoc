@@ -375,7 +375,7 @@ test('UI wiring: script order, Stats + profile hooks, i18n parity, token-only st
   const srs = fs.readFileSync(path.join(__dirname, '..', 'docs/SRS.md'), 'utf8');
   has(srs, 'FR-STA-45', 'SRS dismissal requirement');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  eq(pkg.version, '9.40.0', 'package version bumped');
+  eq(pkg.version, '9.41.0', 'package version bumped');
   const blockStart = css.indexOf('/* dismissal analysis');
   ok(blockStart !== -1, 'dismissal CSS block present');
   const block = css.slice(blockStart, blockStart + 2500);

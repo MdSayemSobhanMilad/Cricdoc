@@ -397,14 +397,14 @@ test('UI wiring: script order, hooks and token-only styles', () => {
 test('version, docs and test script are bumped together', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  eq(pkg.version, '9.40.0');
+  eq(pkg.version, '9.41.0');
   has(pkg.scripts.test, 'tests/revisedtarget.test.js');
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   has(readme, "**What's new in v9.19.0:**");
   has(readme, 'Rain revised-target calculator');
   const srs = fs.readFileSync(path.join(root, 'docs/SRS.md'), 'utf8');
   has(srs, 'FR-SCO-30'); has(srs, 'FR-SCO-32');
-  has(srs, '| Document version | 2.39.0 |');
+  has(srs, '| Document version | 2.40.0 |');
   has(srs, 'v9.19.0');
 });
 

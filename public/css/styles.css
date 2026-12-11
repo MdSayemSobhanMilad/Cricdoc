@@ -543,6 +543,26 @@ body.pad-big-active .modal select, body.pad-big-active .modal input { min-height
 .win-spark-mid { stroke: var(--btn-hover-line); stroke-dasharray: 3 3; stroke-width: 1; }
 .win-note { margin: .3rem 0 0; }
 @media (prefers-reduced-motion: reduce) { .win-seg { transition: none; } }
+/* Chase rate tracker (v9.41.0): CRR vs RRR lines by over with
+   verdict tiles, crossover rings and a per-over table. */
+.chaserates { margin-top: .6rem; padding: .6rem .7rem; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface-alt); }
+.chaserates h4 { margin: .7rem 0 .3rem; font-size: .9rem; }
+.chaserates-tiles { display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin-top: .4rem; font-size: .88rem; }
+.chaserates-dot { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%;
+  margin-right: .3rem; vertical-align: middle; border: 1px solid var(--line); }
+.chaserates-dot-rrr { border-radius: 2px; }
+.chaserates-svg { display: block; width: 100%; height: auto; margin-top: .3rem; }
+.chaserates-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chaserates-rrr { stroke-dasharray: 6 4; }
+.chaserates-crossover { fill: none; stroke: var(--brand); stroke-width: 2; }
+.chaserates-revision { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; }
+.chaserates-crossovers { margin: .2rem 0 .4rem; padding-left: 1.1rem; font-size: .9rem; }
+.chaserates-ahead-row td { background: var(--accent-soft-bg); }
+.chaserates-badge-ahead { background: var(--brand); color: var(--on-brand); }
+.chaserates-badge-behind { background: var(--danger); color: var(--on-brand); }
+.chaserates-badge-won { background: var(--brand); color: var(--on-brand); }
+.chaserates-badge-lost { background: var(--danger); color: var(--on-brand); }
 .impact-card { border-left: 4px solid var(--brand); }
 .impact-badge { background: var(--brand); color: var(--on-brand); }
 .xi-row { will-change: transform; }
