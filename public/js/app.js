@@ -1198,15 +1198,26 @@
     'so keep a player\u2019s name spelled the same way in every tournament and their career adds up.';
 
   function viewPlayers(app) {
-    var career = loadCareer(app);
-    if (!career) return;
-    var html = '<div class="row spread"><h1>Players</h1>' +
-      '<a class="btn btn-primary no-print" href="#/compare">' + ic('swap') + T('compare.compareBtn') + '</a></div>' +
+    var careerData = loadCareerData(app);
+    if (!careerData) return;
+    var career = careerData.career;
+    var careerHasData = career.completedMatches > 0 && career.players.length > 0;
+    var html = '<div class="row spread"><h1>Players</h1><span class="csv-actions">' +
+      csvButtonHTML('career', 'csv.career', careerHasData) +
+      '<a class="btn btn-primary no-print" href="#/compare">' + ic('swap') + T('compare.compareBtn') + '</a></span></div>' +
       '<p class="muted">Career statistics across all tournaments. ' +
       esc(CAREER_IDENTITY_NOTE) + '</p>';
+    function wireCareerCsv() {
+      wireCsvButtons(app, { career: function () {
+        return CsvExport.careerCsv(career.players,
+          CsvExport.careerMvpByKey(careerData.sources, careerData.scores,
+            { globalSettings: Storage.loadSettings() }));
+      } });
+    }
     if (!career.completedMatches || !career.players.length) {
       app.innerHTML = html + '<div class="empty"><h3>No careers yet</h3>' +
         '<p>Player careers appear after the first completed match. Score a match to the end and every player\u2019s career starts here.</p></div>';
+      wireCareerCsv();
       return;
     }
     var L = career.leaders;
@@ -1231,6 +1242,7 @@
       '<option value="fielding">Sort: most fielding dismissals</option><option value="name">Sort: name A–Z</option>' +
       '</select></div><div id="players-body"></div>';
     app.innerHTML = html;
+    wireCareerCsv();
 
     var formByKey = {};
     if (typeof PlayerForm !== 'undefined') {
@@ -2187,8 +2199,13 @@
     if (tab === 'fixtures') return tabFixtures(body, t, matches);
     if (tab === 'points') {
       var sInfo = standingsShareInfo(t);
-      body.innerHTML = '<div class="card"><h2>' + T('common.pointsTable') + '</h2>' + pointsTableHTML(t) + '</div>' +
+      var pointsExp = typeof CsvExport !== 'undefined'
+        ? CsvExport.pointsCsv(t, matches, settings) : null;
+      body.innerHTML = '<div class="card"><h2>' + T('common.pointsTable') + '</h2>' +
+        '<div class="csv-actions">' + csvButtonHTML('points', 'csv.points', pointsExp && pointsExp.hasData) + '</div>' +
+        pointsTableHTML(t) + '</div>' +
         (sInfo ? ShareImage.shareImageCardHTML(sInfo) : '');
+      wireCsvButtons(body, { points: pointsExp });
       if (sInfo) wireShareImageCard(body, sInfo);
       return;
     }
@@ -2294,7 +2311,9 @@
     var stats = Stats.computeTournamentStats(t, matches, scores, { globalSettings: Storage.loadSettings() });
     var html = '<h2>Stats</h2>';
     if (!stats.completedMatches) {
-      body.innerHTML = html + '<div class="empty">Stats appear after the first completed match.</div>';
+      body.innerHTML = html + '<div class="csv-actions">' +
+        csvButtonHTML('batting', 'csv.batting', false) + csvButtonHTML('bowling', 'csv.bowling', false) + '</div>' +
+        '<div class="empty">Stats appear after the first completed match.</div>';
       return;
     }
     function num(v, digits) { return v == null ? '—' : Number(v).toFixed(digits == null ? 2 : digits); }
@@ -2498,7 +2517,8 @@
       html += '</div>';
     }
 
-    html += '<div class="card"><h3>Batting</h3>';
+    html += '<div class="card"><div class="card-head-row"><h3>Batting</h3>' +
+      '<span class="csv-actions">' + csvButtonHTML('batting', 'csv.batting', stats.batting.length > 0) + '</span></div>';
     if (!stats.batting.length) html += '<div class="empty">No batting yet.</div>';
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">NO</th><th class="num">Runs</th><th class="num">HS</th><th class="num">Ave</th><th class="num">BF</th><th class="num">SR</th><th class="num">100s</th><th class="num">50s</th><th class="num">4s</th><th class="num">6s</th></tr></thead><tbody>' +
@@ -2510,7 +2530,8 @@
             '<td class="num">' + r.hundreds + '</td><td class="num">' + r.fifties + '</td><td class="num">' + r.fours + '</td><td class="num">' + r.sixes + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
-    html += '</div><div class="card"><h3>Bowling</h3>';
+    html += '</div><div class="card"><div class="card-head-row"><h3>Bowling</h3>' +
+      '<span class="csv-actions">' + csvButtonHTML('bowling', 'csv.bowling', stats.bowling.length > 0) + '</span></div>';
     if (!stats.bowling.length) html += '<div class="empty">No bowling yet.</div>';
     else {
       html += '<div class="table-wrap"><table><thead><tr><th>Player</th><th>Team</th><th class="num">Mat</th><th class="num">Inns</th><th class="num">Overs</th><th class="num">Mdns</th><th class="num">Runs</th><th class="num">Wkts</th><th class="num">BBI</th><th class="num">Ave</th><th class="num">Econ</th><th class="num">SR</th></tr></thead><tbody>' +
@@ -2542,6 +2563,10 @@
     }
     html += '</div>';
     body.innerHTML = html;
+    wireCsvButtons(body, {
+      batting: function () { return CsvExport.battingCsv(t, stats); },
+      bowling: function () { return CsvExport.bowlingCsv(t, stats); }
+    });
     if (typeof statsImgInfo !== 'undefined' && statsImgInfo) wireShareImageCard(body, statsImgInfo);
   }
 
@@ -2792,8 +2817,9 @@
     }
     function renderFixtures() {
       var html = bracketHTML(t, matches);
-      html += '<div class="row spread"><h2>Fixtures</h2>' +
-        (can('match.create', { tournament: t }) ? '<a class="btn btn-sm btn-primary no-print" href="#/match/new?tournament=' + t.id + '">+ Add match</a>' : '') + '</div>';
+      html += '<div class="row spread"><h2>Fixtures</h2><span class="csv-actions">' +
+        csvButtonHTML('fixtures', 'csv.fixtures', matches.length > 0) +
+        (can('match.create', { tournament: t }) ? '<a class="btn btn-sm btn-primary no-print" href="#/match/new?tournament=' + t.id + '">+ Add match</a>' : '') + '</span></div>';
       if (matches.length) {
         var next = Scheduling.nextUpcoming(matches);
         var scheduled = matches.filter(function (m) { return Scheduling.dateOf(m); }).length;
@@ -2844,6 +2870,7 @@
       if (!matches.length) html += '<div class="empty">No fixtures yet. ' + (canGen ? 'Generate a round-robin or add matches manually.' : '') + '</div>';
       else html += viewMode === 'calendar' ? calendarHTML() : tableHTML();
       body.innerHTML = html;
+      wireCsvButtons(body, { fixtures: function () { return CsvExport.fixturesCsv(t, matches); } });
       $all('[data-fixtures-view]', body).forEach(function (btn) {
         btn.onclick = function () { viewMode = btn.getAttribute('data-fixtures-view'); renderFixtures(); };
       });
@@ -4587,6 +4614,53 @@
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
+
+  /* ---------- CSV export pack (v9.36.0, FR-SHA-07…10) ---------- */
+  // Buttons sit beside the table they export; the file is built
+  // by js/csvexport.js from the same model the screen rendered,
+  // downloaded as a Blob like the share images. With no data the
+  // button renders disabled with the reason beside it.
+  function csvButtonHTML(kind, labelKey, hasData) {
+    if (typeof CsvExport === 'undefined') return '';
+    return '<button class="btn btn-sm no-print" type="button" data-csv="' + kind + '"' +
+      (hasData ? '' : ' disabled') + '>' + ic('download') + T(labelKey) + '</button>' +
+      (hasData ? '' : '<span class="small">' + T('csv.noData') + '</span>');
+  }
+  function downloadCsvExport(exp) {
+    if (!exp || !exp.hasData) return toast(T('csv.noData'), 'error');
+    downloadBlob(new Blob([exp.csv], { type: 'text/csv;charset=utf-8' }), exp.filename);
+    toast(T('csv.downloaded'));
+  }
+  // exportsByKind: { kind: exportObject | function () -> exportObject }
+  function wireCsvButtons(root, exportsByKind) {
+    if (typeof CsvExport === 'undefined') return;
+    $all('[data-csv]', root).forEach(function (btn) {
+      btn.onclick = function () {
+        var v = (exportsByKind || {})[btn.getAttribute('data-csv')];
+        downloadCsvExport(typeof v === 'function' ? v() : v);
+      };
+    });
+  }
+  // The scorecard CSV reuses the exact derived cards the
+  // scorecard screen renders (replay + Scoring cards).
+  function buildScorecardCsvInnings(t, m, score) {
+    var innings = [];
+    if (!score || !score.innings) return innings;
+    score.innings.forEach(function (inn) {
+      var state = replayInnings(t, m, inn);
+      var batCard = Scoring.battingCard(state);
+      var didNotBat = (state.config.battingOrder || []).filter(function (pid) {
+        return !batCard.some(function (b) { return b.playerId === pid; });
+      }).map(function (pid) { return playerName(t, pid); });
+      var bowlTeamId = inn.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
+      innings.push({ battingTeamName: teamName(t, inn.battingTeamId),
+        bowlingTeamName: teamName(t, bowlTeamId),
+        superOver: Scoring.isSuperOverInnings(inn), superOverRound: inn.superOverRound || null,
+        summary: Scoring.summary(state), battingCard: batCard,
+        bowlingCard: Scoring.bowlingCard(state), didNotBat: didNotBat });
+    });
+    return innings;
+  }
   function wireShareImageCard(root, info) {
     if (!info || typeof ShareImage === 'undefined') return;
     var card = $('[data-shareimg-kind="' + info.kind + '"]', root);
@@ -4668,6 +4742,8 @@
       '<button class="btn" type="button" id="btn-share-jump">' + ic('share') + 'Share</button>' +
       (headToHeadHref(t, m) ? '<a class="btn" href="' + headToHeadHref(t, m) + '">' + ic('swords') + 'Head-to-head</a>' : '') +
       '<button class="btn btn-primary" type="button" id="btn-pdf">' + ic('download') + 'Download PDF scorecard</button>' +
+      '<button class="btn" type="button" id="btn-csv-scorecard"' +
+      ((score && score.innings && score.innings.length) ? '' : ' disabled title="' + esc(T('csv.noData')) + '"') + '>' + ic('download') + T('csv.scorecard') + '</button>' +
       '<button class="btn" type="button" id="btn-print">' + ic('print') + 'Print</button></div>';
     var shareInfo = matchShareInfo(t, m, score);
     if (shareInfo) html += Share.shareCardHTML(shareInfo);
@@ -4734,6 +4810,14 @@
       if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     $('#btn-pdf').onclick = function () { downloadScorecardPdf(t, m); };
+    var bcsv = $('#btn-csv-scorecard');
+    if (bcsv) bcsv.onclick = async function () {
+      if (typeof CsvExport === 'undefined') return toast(T('csv.noData'), 'error');
+      await Storage.ensureScore(m.id);
+      var fresh = Storage.getMatch(m.id) || m;
+      var freshScore = Storage.loadScore(m.id);
+      downloadCsvExport(CsvExport.scorecardCsv(t, fresh, buildScorecardCsvInnings(t, fresh, freshScore)));
+    };
     $('#btn-print').onclick = function () { window.print(); };
     var brs = $('#btn-reset-score');
     if (brs) brs.onclick = function () { resetScoreFlow(t, Storage.getMatch(m.id)); };

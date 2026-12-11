@@ -766,3 +766,10 @@ h1 .ic, h2 .ic, h3 .ic, h4 .ic { margin-right: .35rem; color: var(--brand); }
 .xi-over { color: var(--danger); font-weight: 700; }
 .xi-status { margin: .4rem 0; }
 .group-badge { background: var(--accent-soft-bg); }
+
+/* CSV export pack (v9.36.0): download buttons sit beside the
+   tables they export; hub tokens only, hidden when printing. */
+.csv-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .4rem 0 .7rem; }
+.csv-actions .small { color: var(--muted); }
+.card-head-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.card-head-row h3 { margin: 0; }
