@@ -339,6 +339,12 @@
       'match.milestones': 'Milestones',
       'match.shotDirections': 'Shot directions',
       'match.wagonWheels': 'Wagon wheels',
+      'match.winPredictor': 'Win predictor',
+      'match.projectedScore': 'Projected score',
+      'match.projectedTotal': 'Projected total',
+      'match.tieShort': 'Tie',
+      'match.biggestSwing': 'Biggest swing',
+      'match.winSparkAria': 'Chase win probability after each ball',
       'lang.english': 'English',
       'lang.bangla': 'বাংলা'
     },
@@ -655,6 +661,12 @@
       'match.milestones': 'মাইলফলক',
       'match.shotDirections': 'শটের দিক',
       'match.wagonWheels': 'ওয়াগন হুইল',
+      'match.winPredictor': 'জয়ের পূর্বাভাস',
+      'match.projectedScore': 'সম্ভাব্য স্কোর',
+      'match.projectedTotal': 'সম্ভাব্য মোট স্কোর',
+      'match.tieShort': 'টাই',
+      'match.biggestSwing': 'সবচেয়ে বড় পরিবর্তন',
+      'match.winSparkAria': 'প্রতি বলের পর তাড়া করা দলের জয়ের সম্ভাবনা',
       'lang.english': 'English',
       'lang.bangla': 'বাংলা'
     }

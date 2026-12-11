@@ -3848,6 +3848,24 @@
     }).reverse().join('');
   }
 
+  // Live win predictor block (FR-SCO-40…42): chase win-% bar with
+  // ball-by-ball swing sparkline, or a first-innings projected
+  // total. Teams/colours come from the match; labels via T().
+  function winPredictorBlockHTML(t, m, innMeta, state) {
+    if (typeof WinPredictor === 'undefined' || !state) return '';
+    var batId = innMeta.battingTeamId;
+    var bowlId = batId === m.teamAId ? m.teamBId : m.teamAId;
+    return WinPredictor.predictorHTML(state, {
+      chaseTeam: teamName(t, batId), defendTeam: teamName(t, bowlId),
+      chaseColor: teamColor(t, batId), defendColor: teamColor(t, bowlId),
+      labels: {
+        title: T('match.winPredictor'), projectedScore: T('match.projectedScore'),
+        projectedTotal: T('match.projectedTotal'), tie: T('match.tieShort'),
+        biggestSwing: T('match.biggestSwing'), sparkAria: T('match.winSparkAria')
+      }
+    });
+  }
+
   function inningsScorecardHTML(t, m, innMeta, state, opts) {
     var s = Scoring.summary(state);
     var batTeam = teamName(t, innMeta.battingTeamId);
@@ -3866,6 +3884,9 @@
           (!s.inningsEnded && RevisedTarget.parLine(s.revisedTarget, s)
             ? ' · ' + esc(RevisedTarget.parLine(s.revisedTarget, s)) : '') + '</div>'
         : '');
+    // Live win predictor under the score head (the scoring page
+    // shows it in its top card instead, hence hideLatest there).
+    if (!(opts && opts.hideLatest)) html += winPredictorBlockHTML(t, m, innMeta, state);
     // Impact substitutions in this innings (FR-SCO-38), shown
     // under the score head; markers also ride the batting/bowling
     // rows and the Playing XIs card.
@@ -3982,6 +4003,12 @@
           if (m.status === 'live' && s.target != null && !s.inningsEnded) {
             chaseText = teamName(t, inn.battingTeamId) + ' need ' + s.runsNeeded + ' off ' + s.ballsRemaining + ' balls' +
               (s.revisedTarget ? ' (revised target ' + s.target + ')' : '');
+            if (typeof WinPredictor !== 'undefined') {
+              var bowlId2 = inn.battingTeamId === m.teamAId ? m.teamBId : m.teamAId;
+              var predLine = WinPredictor.predictorLine(replayInnings(t, m, inn),
+                teamName(t, inn.battingTeamId), teamName(t, bowlId2));
+              if (predLine) chaseText += ' · ' + predLine;
+            }
           }
         });
     }
@@ -4392,6 +4419,7 @@
       (typeof Milestones !== 'undefined'
         ? Milestones.bannersHTML(state, state.config.playerNames || {}, { teamName: batTeamName, teamNames: teamNamesMap(t, m) })
         : '') +
+      winPredictorBlockHTML(t, m, innMeta, state) +
       // Swap batters: exchanges striker/non-striker ends immediately.
       // Available while an innings is in progress with both batters at
       // the crease (incl. while choosing the next bowler); hidden while

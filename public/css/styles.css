@@ -469,6 +469,23 @@ body.pad-big-active .modal select, body.pad-big-active .modal input { min-height
 .rain-card { border-left: 4px solid var(--brand); }
 .commentary-line.commentary-innings-end { background: var(--banner-bg); font-weight: 700; }
 .commentary-line.commentary-impact { background: var(--accent-soft-bg); font-weight: 600; }
+/* Live win predictor (v9.31.0): team-colour chase/defend bar with
+   a sparkline of the chase % after each ball. */
+.win-predictor { margin-top: .6rem; padding: .6rem .7rem; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface-alt); }
+.win-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.win-bar { display: flex; height: 1.05rem; border-radius: var(--pill-radius); overflow: hidden;
+  border: 1px solid var(--line); margin: .45rem 0 .3rem; background: var(--chip-bg); }
+.win-seg { display: block; height: 100%; min-width: 0; transition: width .3s ease; }
+.win-seg-tie { background: var(--form-t-bg); }
+.win-labels { display: flex; justify-content: space-between; align-items: center; gap: .6rem;
+  flex-wrap: wrap; font-size: .88rem; }
+.win-dot { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%;
+  margin: 0 .3rem; vertical-align: middle; border: 1px solid var(--line); }
+.win-spark { display: block; width: 100%; max-width: 26rem; height: auto; margin-top: .35rem; }
+.win-spark-mid { stroke: var(--btn-hover-line); stroke-dasharray: 3 3; stroke-width: 1; }
+.win-note { margin: .3rem 0 0; }
+@media (prefers-reduced-motion: reduce) { .win-seg { transition: none; } }
 .impact-card { border-left: 4px solid var(--brand); }
 .impact-badge { background: var(--brand); color: var(--on-brand); }
 .xi-row { will-change: transform; }
