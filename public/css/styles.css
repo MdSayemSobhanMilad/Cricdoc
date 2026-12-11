@@ -611,6 +611,27 @@ th, td { padding: .45rem .5rem; }
 /* bowling spells & phases (FR-STA-23…25): best-spell row tinted with hub tokens */
 .spell-best { background: var(--accent-soft-bg); }
 .spell-best .badge { background: var(--brand); color: var(--on-brand); }
+/* toss & chase insights (FR-STA-36…38): bat-first vs chase split
+   bar in the chart tokens, environment figures, hub tokens only */
+.toss-split { display: flex; height: 1.1rem; border-radius: var(--pill-radius);
+  overflow: hidden; border: 1px solid var(--line); background: var(--surface-alt);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.toss-split-bat { background: var(--chart-1); min-width: 0; }
+.toss-split-chase { background: var(--chart-2); min-width: 0; }
+.toss-split-labels { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: .45rem 0 .2rem; }
+.toss-swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: var(--radius-sm);
+  margin-right: .35rem; vertical-align: -.08rem;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.toss-swatch-bat { background: var(--chart-1); }
+.toss-swatch-chase { background: var(--chart-2); }
+.toss-small-note { background: var(--accent-soft-bg); color: var(--accent-soft-text);
+  border-radius: var(--radius); padding: .45rem .6rem; }
+.toss-env-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .6rem; margin: .4rem 0 .6rem; }
+.toss-env { background: var(--surface-alt); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: .55rem .7rem; }
+.toss-env-label { display: block; font-size: .78rem; font-weight: 700;
+  letter-spacing: var(--label-spacing); text-transform: uppercase; color: var(--muted); }
+.toss-env-value { display: block; font-size: 1.35rem; font-weight: 800; color: var(--ink); }
 /* milestones (FR-STA-14…16): live banners + Stats section, hub tokens only */
 .milestone-banners { display: flex; flex-direction: column; gap: .45rem; margin-top: .6rem; }
 .milestone-banner { display: flex; gap: .55rem; align-items: baseline; border-radius: var(--radius);

@@ -2441,6 +2441,20 @@
       html += '</div>';
     }
 
+    if (typeof TossInsights !== 'undefined') {
+      var tossRes = TossInsights.computeTossInsights(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card toss-card"><h3>' + ic('coin') + T('toss.title') + '</h3>';
+      var tossHTML = TossInsights.tournamentHTML(tossRes, {
+        t: T, num: num,
+        titleFor: function (mid) {
+          var mm = matches.filter(function (y) { return y.id === mid; })[0];
+          return mm ? matchTitle(t, mm) : mid;
+        }
+      });
+      html += tossHTML || '<div class="empty">' + T('toss.empty') + '</div>';
+      html += '</div>';
+    }
+
     if (typeof Records !== 'undefined') {
       var trec = Records.tournamentRecords(t, matches, scores, { globalSettings: Storage.loadSettings() });
       html += '<div class="card"><h3>' + ic('book') + 'Tournament records</h3>';
