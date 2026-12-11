@@ -108,16 +108,17 @@ test('insertUser stores moderator role and parent_id', async () => {
   ok(pool.calls[1].values.includes(null), 'missing parent binds null');
 });
 
-test('isInitialized reads information_schema count', async () => {
-  const yes = Db.createMysqlDb(fakePool(() => [{ c: 1 }]));
+test('isInitialized reads information_schema count via the setup diagnosis', async () => {
+  const yes = Db.createMysqlDb(fakePool(() => [{ db_name: 'cricdoc', meta_count: 1 }]));
   eq(await yes.isInitialized(), true);
-  const no = Db.createMysqlDb(fakePool(() => [{ c: 0 }]));
+  const no = Db.createMysqlDb(fakePool(() => [{ db_name: 'cricdoc', meta_count: 0 }]));
   eq(await no.isInitialized(), false);
-  const pool = fakePool(() => [{ c: '1' }]);
+  const pool = fakePool(() => [{ db_name: 'cricdoc', meta_count: '1' }]);
   const strCount = Db.createMysqlDb(pool);
   eq(await strCount.isInitialized(), true, 'string count handled');
   ok(pool.calls[0].text.includes('information_schema.tables'), 'information_schema query');
   ok(pool.calls[0].text.includes('DATABASE()'), 'current-schema scope');
+  ok(pool.calls[0].text.includes('db_name'), 'diagnosis asks for the connected database name');
 });
 
 test('getUserByUsername lowercases via SQL param and maps TINYINT active', async () => {

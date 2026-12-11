@@ -335,6 +335,24 @@ pm2 restart cricdoc
 The `npm run build` step is required after every update — `npm
 start` serves the compiled `.next/` build, not the raw source.
 
+**Pulling or building does not restart a running server.** A server
+that is already running keeps serving the old build — and keeps the
+`.env` values it read at startup — until it is restarted. With PM2,
+`pm2 restart cricdoc` (above) does this. If you run `npm start`
+directly (for example on a laptop), stop the old process first
+(`Ctrl+C`, or `pkill -f "next start"` if you are not sure it
+stopped), then run `git pull`, `npm install` (only when
+dependencies changed), `npm run build`, and `npm start`. Skipping
+the stop is the classic cause of the "Server setup needed" screen
+appearing after an update even though your database is fine: the
+old process is still holding its old settings.
+
+After restarting, open `http://localhost:3000/api/health` (or
+`https://your-domain/api/health`): it should say `"setup":true`
+and name your database in the `database` field. If it does not,
+the `setupReason` and `setupMessage` fields say exactly what is
+wrong — the setup screen in the app shows the same diagnosis.
+
 Your `.env` file and database are untouched by updates.
 
 ## Troubleshooting
@@ -368,10 +386,19 @@ Your `.env` file and database are untouched by updates.
   Apache vhost to match.
 - **Site shows an old version after updating** — the build was not
   refreshed. Run `npm run build` again, then `pm2 restart cricdoc`.
-- **Health check says `"setup":false` after setup** — the setup
-  URL was opened with a wrong token, or the app was restarted
-  against a different database. Re-open the Step 11 URL with the
-  exact `SETUP_TOKEN` from `.env` (before removing it).
+- **Health check says `"setup":false` after setup** — read the
+  `setupReason` / `setupMessage` fields in `/api/health` (the app's
+  setup screen shows the same diagnosis, including the connected
+  database name). `"no-database-selected"` means `DATABASE_URL`
+  has no database name at the end — add `/<dbname>` (for example
+  `/cricdoc`), restart the server, and do **not** run the setup
+  link. `"meta-missing"` names the database the app connected to:
+  if your tables live in a different database, fix the name in
+  `DATABASE_URL` and restart (stopping the old process first —
+  pulling/building does not restart a running server); only run
+  the Step 11 setup URL if that database really is a fresh
+  install. `"unreachable"` means MySQL could not be checked —
+  verify MySQL is running and `.env` is correct, then restart.
 - **Domain does not load at all** — check the DNS A record points
   to this VPS (`dig +short your-domain`), and that the firewall
   allows 80/443 (`ufw status`).

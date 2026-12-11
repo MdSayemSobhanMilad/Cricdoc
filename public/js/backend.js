@@ -41,6 +41,18 @@
   function resolved(v) { return Promise.resolve(v); }
 
   var mode = 'local'; // 'local' | 'server' | 'server-unsetup'
+  var lastSetupDiagnosis = null; // from /api/health or a 503 body (v9.40.0)
+  function noteSetupDiagnosis(json) {
+    if (!json) return;
+    if (json.setupReason || json.setupMessage || json.message) {
+      lastSetupDiagnosis = { database: json.database || null,
+        databaseSelected: !!json.databaseSelected,
+        reason: json.setupReason || null,
+        message: json.setupMessage || json.message || '',
+        hint: json.setupHint || '' };
+    }
+  }
+  function setupDiagnosis() { return lastSetupDiagnosis; }
   var online = true;
   var token = null;
   var tokenUserId = null;
@@ -99,6 +111,7 @@
         return res.text().then(function (text) {
           var json = null;
           try { json = text ? JSON.parse(text) : null; } catch (e) {}
+          if (res.status === 503) noteSetupDiagnosis(json);
           if (res.status === 401 && sentToken && sentToken === token && !opts.allow401) handleAuthLost();
           return { status: res.status, json: json, sentToken: sentToken };
         });
@@ -322,6 +335,7 @@
         Storage.seedIfNeeded();
         return mode;
       }
+      noteSetupDiagnosis(health);
       if (!health.setup) { mode = 'server-unsetup'; return mode; }
       mode = 'server';
       try {
@@ -1203,6 +1217,7 @@
   global.Backend = {
     init: init, retryInit: retryInit,
     isServer: isServer, isUnsetup: isUnsetup, modeLabel: modeLabel,
+    setupDiagnosis: setupDiagnosis,
     mode: function () { return mode; },
     online: function () { return online; },
     storage: storageFacade, auth: authFacade,

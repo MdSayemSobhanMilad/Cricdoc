@@ -641,11 +641,38 @@
   var lastRouteKey = null;
 
   function viewServerUnsetup(app) {
+    var d = (Backend.setupDiagnosis && Backend.setupDiagnosis()) || null;
+    var reason = d && d.reason;
+    var dbLine = d && d.database
+      ? '<p>Connected database: <strong>' + esc(d.database) + '</strong></p>'
+      : (reason === 'no-database-selected'
+        ? '<p>Connected database: <strong>none selected</strong></p>' : '');
+    var problem = d && d.message
+      ? '<p><strong>What is wrong:</strong> ' + esc(d.message) + '</p>'
+      : '<p>The server database is connected but has not been initialized yet.</p>';
+    var hint = d && d.hint ? '<p>' + esc(d.hint) + '</p>' : '';
+    var setupLink = '<code>/api/setup?token=' + 'YOUR' + '_TOKEN</code>';
+    var steps;
+    if (reason === 'no-database-selected') {
+      steps = '<ol><li>Open <code>.env</code> and add the database name at the end of <code>DATABASE_URL</code> \u2014 it must end with <code>/&lt;dbname&gt;</code>, for example <code>/cricdoc</code>.</li>' +
+        '<li>Stop the old server process first, then start again (<code>npm start</code>). Pulling or building new code does <strong>not</strong> restart a running server, and a running server keeps the <code>.env</code> values it read at startup.</li>' +
+        '<li>Come back here and press <strong>Retry</strong>. Do <strong>not</strong> run the one-time setup link for this problem \u2014 your existing tables are probably fine.</li></ol>';
+    } else if (reason === 'unreachable') {
+      steps = '<ol><li>Make sure <strong>MySQL</strong> is running and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set correctly in <code>.env</code> (see DEPLOYMENT.md).</li>' +
+        '<li>Stop the old server process, then start again (<code>npm start</code>) so the new settings are read.</li>' +
+        '<li>Press <strong>Retry</strong>. Do not run the one-time setup link until this check passes.</li></ol>';
+    } else if (reason === 'meta-missing') {
+      steps = '<ol><li>If your CricMan tables already exist in another database, fix the database name at the end of <code>DATABASE_URL</code> in <code>.env</code>, stop the old server process, start again (<code>npm start</code>), and press <strong>Retry</strong> \u2014 pulling or building does not restart a running server.</li>' +
+        '<li>Only if this database really is a fresh install: visit ' + setupLink + ' once in your browser \u2014 it creates the tables and the admin account.</li>' +
+        '<li>Then log in as <strong>admin / admin123</strong> and change the password.</li></ol>';
+    } else {
+      steps = '<ol><li>Make sure the <strong>MySQL</strong> database is reachable and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set (see DEPLOYMENT.md), then restart the app \u2014 stop the old server process first; pulling or building does not restart it.</li>' +
+        '<li>Visit ' + setupLink + ' once in your browser \u2014 it creates the tables and the admin account.</li>' +
+        '<li>Come back here and log in as <strong>admin / admin123</strong>, then change the password.</li></ol>';
+    }
     app.innerHTML = '<h1>Server setup needed</h1><div class="card">' +
-      '<p>The server database is connected but has not been initialized yet. One-time setup:</p>' +
-      '<ol><li>Make sure the <strong>MySQL</strong> database is reachable and the env vars <code>DATABASE_URL</code>, <code>JWT_SECRET</code> and <code>SETUP_TOKEN</code> are set (see DEPLOYMENT.md), then restart the app.</li>' +
-      '<li>Visit <code>/api/setup?token=YOUR_SETUP_TOKEN</code> once in your browser — it creates the tables and the admin account.</li>' +
-      '<li>Come back here and log in as <strong>admin / admin123</strong>, then change the password.</li></ol>' +
+      dbLine + problem + hint + steps +
+      '<p class="small muted">Tip: <code>/api/health</code> shows the same diagnosis as JSON (<code>database</code>, <code>setupReason</code>, <code>setupMessage</code>).</p>' +
       '<div class="row"><button class="btn btn-primary" id="btn-retry-setup">Retry</button></div>' +
       '<p class="small muted">Full instructions are in DEPLOYMENT.md (Step 11).</p></div>';
     $('#btn-retry-setup').onclick = async function () {
