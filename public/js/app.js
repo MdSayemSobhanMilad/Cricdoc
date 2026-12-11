@@ -1822,7 +1822,7 @@
     var matches = matchesOf(t.id);
     var settings = effSettings(t, null);
     var tabs = [['overview', T('tabs.overview')], ['fixtures', T('tabs.fixtures')], ['points', T('tabs.points')],
-      ['stats', T('tabs.stats')], ['teams', T('tabs.teams')], ['settings', T('tabs.settings')], ['assignments', T('tabs.assignments')]];
+      ['stats', T('tabs.stats')], ['awards', T('tabs.awards')], ['teams', T('tabs.teams')], ['settings', T('tabs.settings')], ['assignments', T('tabs.assignments')]];
     var liveCount = matches.filter(function (m) { return m.status === 'live'; }).length;
     var playedCount = matches.filter(function (m) { return m.status === 'completed'; }).length;
     var html = hubHeroHTML({
@@ -1851,6 +1851,7 @@
       return;
     }
     if (tab === 'stats') return tabStats(body, t);
+    if (tab === 'awards') return tabAwards(body, t);
     if (tab === 'teams') return tabTeams(body, t);
     if (tab === 'settings') return tabTournamentSettings(body, t);
     if (tab === 'assignments') return tabAssignments(body, t);
@@ -2127,6 +2128,139 @@
     html += '</div>';
     body.innerHTML = html;
     if (typeof statsImgInfo !== 'undefined' && statsImgInfo) wireShareImageCard(body, statsImgInfo);
+  }
+
+  /* ---------- Awards ceremony (FR-AWD-01…03) ---------- */
+  function tabAwards(body, t) {
+    var matches = matchesOf(t.id);
+    // Same score loading as the Stats tab: completed matches only.
+    var missing = matches.filter(function (m) { return m.status === 'completed' && !Storage.scoreLoaded(m.id); });
+    if (missing.length) {
+      body.innerHTML = '<div class="empty">Loading awards…</div>';
+      var tok = renderToken;
+      Storage.ensureScores(missing.map(function (m) { return m.id; }))
+        .then(function () { if (tok === renderToken) render(); });
+      return;
+    }
+    var scores = {};
+    matches.forEach(function (m) { var s = Storage.loadScore(m.id); if (s) scores[m.id] = s; });
+    var model = Awards.computeAwards(t, matches, scores,
+      { globalSettings: Storage.loadSettings(), settings: effSettings(t, null) });
+    var byKey = {};
+    model.awards.forEach(function (a) { byKey[a.key] = a; });
+    var champ = byKey.champion, runner = byKey.runnerUp, pott = byKey.playerOfTournament;
+
+    var html = '<h2>' + ic('trophy') + 'Awards ceremony</h2>';
+    if (!model.completedMatches) {
+      body.innerHTML = html + '<div class="empty">Awards appear after the first completed match. ' +
+        'The Champion, Player of the Tournament, Best Batter, Best Bowler and more will fill in automatically.</div>';
+      return;
+    }
+    if (!model.ready) {
+      html += '<div class="card awards-provisional"><p>' + ic('clock') + '<strong>Awards so far</strong> — ' +
+        model.completedMatches + ' of ' + model.totalMatches + ' matches played. ' +
+        'Leaders update automatically after every match; the ceremony list becomes final when the tournament ends.</p></div>';
+    }
+
+    // Champion hero (hub gradient), or the pending state.
+    html += '<div class="awards-hero">';
+    if (champ.name) {
+      html += '<div class="hero-kicker">' + ic('crown') + ' Champion' +
+        (model.championBasis === 'league' ? ' — league winners' : '') + '</div>' +
+        '<div class="awards-hero-team">' + teamAvatar(t, champ.teamId) +
+        '<span class="awards-hero-name">' + esc(champ.name) + '</span></div>' +
+        (champ.detail ? '<p class="hero-sub">' + esc(champ.detail) + '</p>' : '') +
+        (runner.name ? '<p class="awards-hero-runner">Runner-up: ' + teamAvatar(t, runner.teamId, true) +
+          '<strong>' + esc(runner.name) + '</strong></p>' : '') +
+        (model.finalMatch ? '<p class="awards-hero-final"><a href="#/match/' + model.finalMatch.id + '">View the final</a>' +
+          (model.finalMatch.venue ? ' · ' + esc(model.finalMatch.venue) : '') + '</p>' : '');
+    } else {
+      html += '<div class="hero-kicker">' + ic('trophy') + ' Champion</div>' +
+        '<div class="awards-hero-name">To be decided</div>' +
+        '<p class="hero-sub">' + (model.championBasis === null && matches.some(function (m) { return Hub.isKnockout(m); })
+          ? 'The champion will be the winner of the final.'
+          : 'The champion will be decided when every match is completed.') + '</p>' +
+        (model.leagueLeader ? '<p class="awards-hero-runner">League leader so far: ' +
+          teamAvatar(t, model.leagueLeader.teamId, true) + '<strong>' + esc(model.leagueLeader.name) + '</strong> — ' +
+          esc(model.leagueLeader.detail) + '</p>' : '');
+    }
+    html += '</div>';
+
+    // Player of the Tournament spotlight.
+    if (pott.name) {
+      html += '<div class="card awards-pott"><h3>' + ic('star') + 'Player of the Tournament' +
+        (pott.decided ? '' : ' <span class="badge">provisional</span>') + '</h3>' +
+        '<p>' + playerAvatarFor(t, pott.playerId, pott.name, 'lg') + '<strong>' +
+        careerLink(t, pott.playerId, pott.name) + '</strong> (' + esc(pott.teamName || '—') + ') — ' +
+        esc(pott.detail) + '</p></div>';
+    }
+
+    // Award cards for the remaining individual honours.
+    var cardIcons = { bestBatter: 'bat', bestBowler: 'ball', bestFielder: 'shield',
+      mostMom: 'star', highestScore: 'hundred', bestFigures: 'target' };
+    html += '<div class="grid grid-2">' + model.awards.filter(function (a) {
+      return a.kind === 'player' && a.key !== 'playerOfTournament';
+    }).map(function (a) {
+      return '<div class="card award-card"><h3>' + ic(cardIcons[a.key] || 'trophy') + esc(a.title) +
+        (a.name && !a.decided ? ' <span class="badge">provisional</span>' : '') + '</h3>' +
+        (a.name
+          ? '<p>' + playerAvatarFor(t, a.playerId, a.name, 'lg') + '<strong>' + careerLink(t, a.playerId, a.name) +
+            '</strong> (' + esc(a.teamName || '—') + ')</p><p class="small muted">' + esc(a.detail) + '</p>'
+          : '<p class="muted">Not yet — no qualifying performance so far.</p>') + '</div>';
+    }).join('') + '</div>';
+
+    // Shortlists (top three) for the ceremony build-up.
+    function shortlistCard(title, icon, rows) {
+      if (!rows.length) return '';
+      return '<div class="card"><h3>' + ic(icon) + title + '</h3><ol class="awards-shortlist">' +
+        rows.map(function (r) {
+          return '<li>' + playerAvatarFor(t, r.playerId, r.name, 'sm') + '<strong>' +
+            careerLink(t, r.playerId, r.name) + '</strong> <span class="small muted">(' +
+            esc(r.teamName || '—') + ')</span> — ' + esc(r.value) + '</li>';
+        }).join('') + '</ol></div>';
+    }
+    html += '<div class="grid grid-2">' +
+      shortlistCard('Most runs — top three', 'bat', model.shortlists.batting) +
+      shortlistCard('Most wickets — top three', 'ball', model.shortlists.bowling) +
+      shortlistCard('MVP points — top three', 'star', model.shortlists.mvp) + '</div>';
+
+    // Printable ceremony sheet: numbered announcement order.
+    html += '<div class="card awards-sheet"><h3>' + ic('trophy') + 'Ceremony announcement order</h3>' +
+      '<p class="small muted no-print">Read these out in order at prize-giving, or print this page for the presenter. ' +
+      'The champion is announced last.</p>' +
+      '<div class="table-wrap"><table><thead><tr><th>#</th><th>Award</th><th>Winner</th><th>Detail</th></tr></thead><tbody>' +
+      model.awards.map(function (a, i) {
+        var who = a.name
+          ? (a.kind === 'team' ? teamAvatar(t, a.teamId, true) + '<strong>' + esc(a.name) + '</strong>'
+            : playerAvatarFor(t, a.playerId, a.name, 'sm') + '<strong>' + careerLink(t, a.playerId, a.name) + '</strong>' +
+              (a.teamName ? ' <span class="small muted">(' + esc(a.teamName) + ')</span>' : ''))
+          : '<span class="muted">To be decided</span>';
+        return '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(a.title) + '</td><td>' + who + '</td><td>' +
+          esc(a.detail || '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="row no-print" style="margin-top:.6rem">' +
+      '<button class="btn btn-primary" id="btn-awards-print">' + ic('print') + 'Print awards sheet</button>' +
+      '<button class="btn" id="btn-awards-copy">' + ic('share') + 'Copy winners list</button></div></div>';
+
+    body.innerHTML = html;
+    var printBtn = $('#btn-awards-print', body);
+    if (printBtn) printBtn.onclick = function () { window.print(); };
+    var copyBtn = $('#btn-awards-copy', body);
+    if (copyBtn) copyBtn.onclick = function () {
+      var text = Awards.ceremonyText(t, model);
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var okCopy = false;
+        try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+        document.body.removeChild(ta);
+        toast(okCopy ? 'Winners list copied — paste it into your group chat.' : 'Copy failed — select the text and copy it manually.', okCopy ? undefined : 'error');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast('Winners list copied — paste it into your group chat.'); }, fallback);
+      } else fallback();
+    };
   }
 
   function tabFixtures(body, t, matches) {

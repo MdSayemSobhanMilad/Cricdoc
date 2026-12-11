@@ -506,6 +506,28 @@ th, td { padding: .45rem .5rem; }
 .charts-card h4 { font-size: .9rem; font-weight: 700; }
 .mvp-leader { border-left: 4px solid var(--brand); background: var(--accent-soft-bg); border-radius: var(--radius); padding: .6rem .8rem; margin-bottom: .8rem; }
 .mvp-leader .mvp-points { font-size: 1.3rem; font-weight: 800; color: var(--ink); }
+
+/* Awards ceremony (v9.29.0): champion hero in the hub gradient,
+   award cards, shortlists and the printable announcement sheet. */
+.awards-hero { background: var(--hero-gradient); color: var(--on-brand); border-radius: var(--radius-lg);
+  padding: 1.2rem; margin: 0 0 1rem; box-shadow: var(--shadow); }
+.awards-hero .hero-kicker { font-size: .78rem; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--hero-muted); }
+.awards-hero .hero-kicker .ic { color: var(--on-brand); }
+.awards-hero .hero-sub { color: var(--hero-muted); margin: .3rem 0 .6rem; }
+.awards-hero-team { display: flex; align-items: center; gap: .7rem; margin: .4rem 0; flex-wrap: wrap; }
+.awards-hero-name { font-size: 1.9rem; font-weight: 800; line-height: 1.1; color: var(--on-brand); }
+.awards-hero .team-avatar { width: 3rem; height: 3rem; font-size: 1.05rem; }
+.awards-hero-runner { color: var(--hero-muted); margin: .3rem 0; }
+.awards-hero-runner strong { color: var(--on-brand); }
+.awards-hero-final { margin: .3rem 0 0; }
+.awards-hero-final a { color: var(--on-brand); font-weight: 700; }
+.awards-provisional { border-left: 4px solid var(--brand); }
+.awards-pott { border-left: 4px solid var(--brand); background: var(--accent-soft-bg); }
+.award-card h3 { margin-top: 0; }
+.awards-shortlist { margin: .4rem 0 0; padding-left: 1.3rem; }
+.awards-shortlist li { margin: .35rem 0; }
+.awards-sheet table td { vertical-align: middle; }
 .mvp-breakdown summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 .mvp-breakdown { margin-top: .5rem; }
 /* partnership stands (FR-STA-12…13): milestone rows tinted with hub tokens */
@@ -582,6 +604,12 @@ th, td { padding: .45rem .5rem; }
   .commentary-scroll { max-height: none; overflow: visible; }
   .commentary-line { break-inside: avoid; }
   .pad-big .ball-card { position: static; box-shadow: none; }
+  .awards-hero { background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: none; }
+  .awards-hero .hero-kicker, .awards-hero .hero-sub, .awards-hero-runner { color: var(--ink); }
+  .awards-hero-name, .awards-hero-runner strong, .awards-hero-final a { color: var(--ink); }
+  .awards-hero .hero-kicker .ic { color: var(--ink); }
+  .awards-pott { background: #fff; }
+  .award-card, .awards-sheet tr { break-inside: avoid; }
 }
 
 /* Bangla language toggle (v9.23.0): header switch names the other
