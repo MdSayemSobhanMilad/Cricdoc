@@ -13,22 +13,45 @@
  * ball log, so earlier balls are never re-judged.
  *
  * HOW THE CHASE ESTIMATE WORKS (stated on the scorecard)
- *   Resource remaining R = (ballsLeft / totalBalls)^0.70 ×
- *   (wicketsInHand / maxWickets)^0.50 — the share of the chase
- *   still available, weighing balls a little more than wickets.
- *   Runs-needed share N = runsNeeded / target.
- *   The core logit is 2.4 × ln(R / N): at the start of a chase
- *   R = N = 1, so the estimate opens at 50%; needing few runs
- *   with plenty of resource pushes it up, a steep required rate
- *   with wickets down pushes it down. A capped momentum term
- *   (±0.4 logit) nudges it by the recent scoring rate (last 30
- *   legal balls, or the current rate early on) versus the
- *   required rate. A small tie share is carved out when the
- *   finish could plausibly land exactly on par (it peaks late
- *   with the scores close), so chase + tie + defend = 100%.
- *   Terminal states are exact: target reached = 100% chase,
- *   all out / balls exhausted short of par = 100% defend,
- *   finishing on par = 100% tie.
+ *   Resource remaining R = (ballsLeft / totalBalls)^0.85 ×
+ *   (wicketsInHand / maxWickets)^0.35 — the SAME resource model
+ *   as the rain revised-target calculator (js/revisedtarget.js),
+ *   so the predictor and the par score shown to users agree.
+ *   Need share N = (runsNeeded − 0.5) / (target − 0.5): the
+ *   midpoint between the tie score and the winning score. The
+ *   core logit is 2.4 × ln(R / N). Par relationship: the
+ *   revised-target par score is (target − 1) × (1 − R) in the
+ *   continuous model, and at exactly that score R = N, so the
+ *   resource logit is 0 and chase and defend shares are equal
+ *   (apart from the small tie carve-out); whole-run flooring of
+ *   par and the capped momentum term can move the shares a few
+ *   points either side of par.
+ *   Opening prior: a chase does not always open at 50%. Before
+ *   a ball is bowled the estimate compares the target with a
+ *   par-for-format reference total E0 = oversQuota × refRate,
+ *   refRate = clamp(12 − 1.3 × ln(oversQuota), 5, 13) runs per
+ *   over (≈162 in 20 overs, ≈41 in 4 overs, 12 in a super
+ *   over). The prior logit is 2.4 × ln(E0 / target), weighted
+ *   by R⁴ so it fades fast as resource is consumed and
+ *   observed scoring takes over (under a tenth of its opening
+ *   weight once half the resource is used, so mid-chase par
+ *   is governed by the resource term): a par-for-format
+ *   target opens near 50%, a steep target opens below, a
+ *   small target above.
+ *   A capped momentum term (±0.4 logit) nudges the estimate
+ *   by the recent scoring rate (last 30 legal balls, or the
+ *   current rate early on) versus the par-trajectory rate —
+ *   the rate at which the revised-target par score has been
+ *   accumulating — so a side scoring exactly at par pace gets
+ *   no momentum nudge either way. A small
+ *   tie share is carved out when the finish could plausibly
+ *   land exactly on par (it peaks late with the scores close),
+ *   so chase + tie + defend = 100%. While the result is still
+ *   undecided every outcome that remains possible is clamped
+ *   to 1–99% (defend is impossible, and stays 0%, when one run
+ *   wins and anything less ties). Terminal states are exact:
+ *   target reached = 100% chase, all out / balls exhausted
+ *   short of par = 100% defend, finishing on par = 100% tie.
  *
  * The projected score blends the par rate (target ÷ overs) with
  * the rate actually being scored at, damped by wickets in hand.
@@ -44,8 +67,8 @@
   var inNode = (typeof module !== 'undefined' && module.exports);
   var Scoring = inNode ? require('./scoring.js') : global.Scoring;
 
-  var BALLS_EXPONENT = 0.70;
-  var WICKETS_EXPONENT = 0.50;
+  var BALLS_EXPONENT = 0.85; // matches js/revisedtarget.js
+  var WICKETS_EXPONENT = 0.35; // matches js/revisedtarget.js
   var LOGIT_SCALE = 2.4;
   var MOMENTUM_CAP = 0.4;
   var MOMENTUM_WEIGHT = 0.12;
@@ -73,6 +96,19 @@
   }
 
   function logistic(x) { return 1 / (1 + Math.exp(-x)); }
+
+  /* Par-for-format reference scoring rate (runs per over) and
+   * reference total for the opening prior (see header). */
+  function referenceRate(oversQuota) {
+    return clamp(12 - 1.3 * Math.log(Math.max(oversQuota, 0.5)), 5, 13);
+  }
+  function referenceTotal(oversQuota) {
+    return oversQuota * referenceRate(oversQuota);
+  }
+  /* Opening-prior logit: target vs the par-for-format total. */
+  function priorLogit(target, oversQuota) {
+    return LOGIT_SCALE * Math.log(referenceTotal(oversQuota) / target);
+  }
 
   /* Tie share: meaningful only late with the scores close to par. */
   function tieShare(runsNeeded, ballsLeft) {
@@ -133,21 +169,56 @@
     } else if (ballsRemaining <= 0 || wicketsInHand <= 0) {
       if (runsNeeded === 1) tie = 100; else defend = 100;
     } else {
-      var needShare = runsNeeded / target;
+      // Need share at the tie/win midpoint, so scoring exactly
+      // at revised-target par gives resource == needShare (see
+      // header). resource > 0 here (balls and wickets remain).
+      var needShare = (runsNeeded - 0.5) / (target - 0.5);
       var logit = LOGIT_SCALE * Math.log(resource / needShare);
+      // Opening prior (target vs par-for-format total), fading
+      // with resource consumed so mid-chase par is governed by
+      // the resource term alone.
+      var priorWeight = resource * resource * resource * resource; // R^4: opening prior, rapidly superseded
+      logit += priorLogit(target, oversQuota) * priorWeight;
       // Momentum: recent rate vs required rate, capped.
       var pace = (input.recentRate != null && input.recentBalls >= 12)
         ? Number(input.recentRate)
         : (legalBalls >= 12 ? currentRate : null);
-      if (pace != null && requiredRate != null) {
-        logit += clamp(MOMENTUM_WEIGHT * (pace - requiredRate), -MOMENTUM_CAP, MOMENTUM_CAP);
+      if (pace != null && legalBalls > 0) {
+        // Par-trajectory rate: par score so far per over bowled.
+        // At exactly par pace momentum is zero, keeping the
+        // predictor level with revised-target par.
+        var parPace = ((target - 1) * (1 - resource)) / (legalBalls / 6);
+        logit += clamp(MOMENTUM_WEIGHT * (pace - parPace), -MOMENTUM_CAP, MOMENTUM_CAP);
       }
       var pChaseRaw = logistic(logit);
       var pTie = tieShare(runsNeeded, ballsRemaining);
       tie = round1(pTie * 100);
       chase = round1((1 - pTie) * pChaseRaw * 100);
       defend = round1(100 - tie - chase);
-      if (defend < 0) { chase = round1(chase + defend); defend = 0; }
+      // Live clamp: no outcome that is still possible reads 0
+      // or 100 before the result is decided. Defend is only
+      // possible when finishing below par is possible
+      // (runsNeeded > 1); with 1 needed, anything less ties.
+      var defendPossible = runsNeeded > 1;
+      tie = clamp(tie, 1, 99);
+      chase = clamp(chase, 1, 99);
+      if (defendPossible) {
+        defend = round1(100 - tie - chase);
+        if (defend < 1) {
+          var deficit = round1(1 - defend);
+          var fromChase = Math.min(deficit, round1(chase - 1));
+          chase = round1(chase - fromChase);
+          tie = round1(tie - (deficit - fromChase));
+          defend = 1;
+        } else if (defend > 99) {
+          chase = round1(chase + (defend - 99));
+          defend = 99;
+        }
+      } else {
+        defend = 0;
+        chase = clamp(round1(100 - tie), 1, 99);
+        tie = round1(100 - chase);
+      }
     }
 
     // Projected final score at a blended, wickets-damped rate.
@@ -174,7 +245,7 @@
           ' an over (' + (Number(input.recentRate) >= requiredRate ? 'ahead of' : 'behind') + ' the required rate)');
       }
       factors.push('Resource remaining ' + Math.round(resource * 100) + '% for ' +
-        Math.round((runsNeeded / target) * 100) + '% of the target still to score');
+        Math.round(((runsNeeded - 0.5) / (target - 0.5)) * 100) + '% of the target still to score');
     } else if (runsNeeded <= 0) {
       factors.push('Target reached with ' + ballsRemaining + ' balls and ' +
         wicketsInHand + (wicketsInHand === 1 ? ' wicket' : ' wickets') + ' to spare');
@@ -480,6 +551,8 @@
     predictorLine: predictorLine,
     sparklineSVG: sparklineSVG,
     resourceRemaining: resourceRemaining,
+    referenceTotal: referenceTotal,
+    priorLogit: priorLogit,
     METHOD_NOTE: METHOD_NOTE
   };
   if (inNode) module.exports = api;

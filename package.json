@@ -1,6 +1,6 @@
 {
   "name": "cricman",
-  "version": "9.31.0",
+  "version": "9.31.1",
   "private": true,
   "description": "CricMan \u2014 cricket tournament management & live ball-by-ball scoring. Next.js (App Router) with the original vanilla-JS UI served from public/; self-host on a VPS with MySQL, Apache and PM2.",
   "engines": {
@@ -15,7 +15,7 @@
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.25.0",
+    "mysql2": "^3.26.6",
     "next": "^16.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

@@ -11,6 +11,7 @@
 const Settings = require('../public/js/settings.js');
 const Scoring = require('../public/js/scoring.js');
 const Win = require('../public/js/winpredictor.js');
+const RevisedTarget = require('../public/js/revisedtarget.js');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -120,6 +121,90 @@ test('resource remaining falls with balls and wickets', () => {
   eq(Win.resourceRemaining(0, 120, 10, 10), 0);
   ok(Win.resourceRemaining(60, 120, 10, 10) > Win.resourceRemaining(60, 120, 3, 10));
   ok(Win.resourceRemaining(60, 120, 10, 10) > Win.resourceRemaining(30, 120, 10, 10));
+});
+
+test('resource model matches the revised-target exponents (0.85/0.35)', () => {
+  // Same balls/wickets inputs must give the same resource in
+  // both modules, so predictor par and revised-target par agree.
+  [[60, 3], [30, 7], [114, 1], [12, 9], [90, 0]].forEach(([ballsLeft, wktsLost]) => {
+    const mine = Win.resourceRemaining(ballsLeft, 120, 10 - wktsLost, 10);
+    const theirs = RevisedTarget.resourcePercent({ ballsRemaining: ballsLeft,
+      wicketsLost: wktsLost, maxWickets: 10, fullBalls: 120, method: 'resource' }) / 100;
+    ok(Math.abs(mine - theirs) < 1e-9, 'resource at ' + ballsLeft + ' balls, ' + wktsLost + ' down: ' + mine + ' vs ' + theirs);
+  });
+});
+
+test('on revised-target par the chase and defend shares are level', () => {
+  // Mid-chase: 60 balls left, 3 wickets down, target 161.
+  const par = RevisedTarget.parScoreNow({ team1Runs: 160, resource1: 100,
+    resource2Total: 100, ballsRemaining: 60, wicketsLost: 3,
+    maxWickets: 10, fullBalls: 120, method: 'resource' });
+  const p = chase({ runs: par, wickets: 3, legalBalls: 60 });
+  ok(Math.abs(p.chaseWinPct - p.defendWinPct) <= 5,
+    'at par ' + par + ': chase ' + p.chaseWinPct + ' vs defend ' + p.defendWinPct);
+  ok(p.tiePct <= 5, 'tie share small at par: ' + p.tiePct);
+  // A second par point, earlier and with wickets intact.
+  const par2 = RevisedTarget.parScoreNow({ team1Runs: 160, resource1: 100,
+    resource2Total: 100, ballsRemaining: 90, wicketsLost: 0,
+    maxWickets: 10, fullBalls: 120, method: 'resource' });
+  const p2 = chase({ runs: par2, wickets: 0, legalBalls: 30 });
+  ok(Math.abs(p2.chaseWinPct - p2.defendWinPct) <= 5,
+    'at par ' + par2 + ': chase ' + p2.chaseWinPct + ' vs defend ' + p2.defendWinPct);
+  // Ahead of par favours the chase; behind par favours the defence.
+  ok(chase({ runs: par + 20, wickets: 3, legalBalls: 60 }).chaseWinPct > p.chaseWinPct, 'ahead of par helps');
+  ok(chase({ runs: par - 20, wickets: 3, legalBalls: 60 }).chaseWinPct < p.chaseWinPct, 'behind par hurts');
+});
+
+test('opening prior is target-aware: small targets open high, steep targets low', () => {
+  const small = chase({ target: 120 }); // 120 off 120 balls
+  const steep = chase({ target: 220 }); // 220 off 120 balls
+  between(small.chaseWinPct, 20, 80, 'small target opening');
+  between(steep.chaseWinPct, 20, 80, 'steep target opening');
+  ok(small.chaseWinPct - steep.chaseWinPct >= 20,
+    'materially different openings: ' + small.chaseWinPct + ' vs ' + steep.chaseWinPct);
+  ok(small.chaseWinPct > 55, 'small target opens chase-favoured');
+  ok(steep.chaseWinPct < 45, 'steep target opens defend-favoured');
+  // A par-for-format target (near the ~162 reference total) opens near 50.
+  between(chase({ target: 162 }).chaseWinPct, 45, 55, 'par target opening');
+  between(Win.referenceTotal(20), 155, 170, '20-over reference total');
+  // Monotonic in target at the opening.
+  ok(chase({ target: 100 }).chaseWinPct > small.chaseWinPct);
+  ok(chase({ target: 260 }).chaseWinPct < steep.chaseWinPct);
+});
+
+test('the opening prior fades as the chase is played', () => {
+  // Same score/balls/wickets late in a steep chase: the resource
+  // term, not the opening prior, should dominate — a side well
+  // ahead of the required rate is favoured despite the big target.
+  const late = chase({ target: 220, runs: 200, wickets: 4, legalBalls: 108 }); // 20 off 12
+  ok(late.chaseWinPct > 55, 'ahead late in a steep chase: ' + late.chaseWinPct);
+  // Even in a steep chase, scoring exactly at revised-target
+  // par mid-chase reads level: the opening prior has faded.
+  const steepPar = RevisedTarget.parScoreNow({ team1Runs: 219, resource1: 100,
+    resource2Total: 100, ballsRemaining: 60, wicketsLost: 3,
+    maxWickets: 10, fullBalls: 120, method: 'resource' });
+  const atPar = chase({ target: 220, runs: steepPar, wickets: 3, legalBalls: 60 });
+  ok(Math.abs(atPar.chaseWinPct - atPar.defendWinPct) <= 6,
+    'steep chase at par ' + steepPar + ': chase ' + atPar.chaseWinPct + ' vs defend ' + atPar.defendWinPct);
+});
+
+test('live shares are clamped: no possible outcome reads 0 or 100', () => {
+  const states = [
+    { target: 20, runs: 0, wickets: 0, legalBalls: 0 },          // tiny target opening
+    { target: 400, runs: 0, wickets: 0, legalBalls: 0 },         // huge target opening
+    { runs: 159, wickets: 0, legalBalls: 30 },                    // 2 off 90, 10 wkts
+    { runs: 20, wickets: 9, legalBalls: 114 },                    // 141 off 6, 1 wkt
+    { runs: 160, wickets: 9, legalBalls: 119 },                   // 1 off 1: defend impossible
+    { runs: 100, wickets: 5, legalBalls: 60 }
+  ];
+  states.forEach(st => {
+    const p = chase(st);
+    between(p.chaseWinPct, 1, 99, 'chase clamp ' + JSON.stringify(st));
+    between(p.tiePct, 1, 99, 'tie clamp ' + JSON.stringify(st));
+    if (p.runsNeeded > 1) between(p.defendWinPct, 1, 99, 'defend clamp ' + JSON.stringify(st));
+    else eq(p.defendWinPct, 0, 'defend impossible when 1 run wins');
+    eq(Math.round((p.chaseWinPct + p.defendWinPct + p.tiePct) * 10) / 10, 100, 'shares still sum to 100');
+  });
 });
 
 test('first-innings projection: range, wickets damping, final state', () => {
