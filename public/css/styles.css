@@ -320,6 +320,36 @@ tr.striker-row td { background: var(--striker-bg); font-weight: 600; }
 .h2h-compare th[scope="row"] { text-align: center; color: var(--muted); font-size: .85rem; }
 .h2h-compare td.num { text-align: center; }
 
+/* Player comparison (v9.32.0) */
+.compare-hero { background: var(--hero-gradient); color: var(--header-text); border-radius: var(--radius-lg);
+  padding: 1.2rem 1rem; margin: 0 0 1rem; box-shadow: var(--shadow);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1rem; align-items: center; }
+.compare-side { text-align: center; min-width: 0; }
+.compare-avatar { display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 3.4rem; height: 3.4rem; border-radius: 50%; font-size: 1rem; font-weight: 800;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.compare-name { font-size: 1.25rem; font-weight: 800; margin-top: .45rem; overflow-wrap: break-word; }
+.compare-name a { color: var(--header-text); }
+.compare-sub { color: var(--hero-muted); font-size: .85rem; margin-top: .25rem; }
+.compare-center { text-align: center; min-width: 0; }
+.compare-score { font-size: 2.4rem; font-weight: 800; line-height: 1.05; letter-spacing: var(--heading-spacing); }
+.compare-summary { font-weight: 700; margin-top: .3rem; }
+.compare-picker { display: flex; gap: .6rem; flex-wrap: wrap; align-items: end; }
+.compare-picker-side { flex: 1 1 200px; display: grid; gap: .35rem; }
+.compare-picker-side label { font-weight: 700; font-size: .85rem; color: var(--muted); }
+.compare-picker-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.compare-chips { display: flex; gap: .45rem; flex-wrap: wrap; }
+.compare-table th[scope="row"] { text-align: center; color: var(--muted); font-size: .85rem; }
+.compare-table td.num { text-align: center; }
+.compare-table thead th.num { text-align: center; }
+.compare-value { font-variant-numeric: var(--num-variant); }
+.compare-better { background: var(--accent-soft-bg); color: var(--accent-soft-text); font-weight: 800;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.compare-better .ic { margin-left: .3rem; color: var(--brand); }
+.compare-matchup-table th[scope="row"] { text-align: left; color: var(--muted); font-size: .85rem; }
+.compare-matchup-table td.num { text-align: right; font-weight: 700; }
+.compare-direction h4 { margin: .4rem 0; }
+
 /* Scorecard */
 .score-head { font-size: 1.35rem; font-weight: 800; }
 .score-sub { color: var(--muted); font-size: .9rem; }
@@ -626,6 +656,11 @@ th, td { padding: .45rem .5rem; }
   .commentary-scroll { max-height: none; overflow: visible; }
   .commentary-line { break-inside: avoid; }
   .pad-big .ball-card { position: static; box-shadow: none; }
+  .compare-hero { background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: none; }
+  .compare-name a { color: var(--ink); }
+  .compare-sub { color: var(--ink); }
+  .compare-section tr, .compare-matchup tr { break-inside: avoid; }
+  .compare-better { border: 1px solid var(--ink); }
   .awards-hero { background: #fff; color: var(--ink); border: 2px solid var(--ink); box-shadow: none; }
   .awards-hero .hero-kicker, .awards-hero .hero-sub, .awards-hero-runner { color: var(--ink); }
   .awards-hero-name, .awards-hero-runner strong, .awards-hero-final a { color: var(--ink); }

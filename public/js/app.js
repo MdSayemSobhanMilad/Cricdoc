@@ -22,7 +22,8 @@
   var Storage = Backend.storage, Auth = Backend.auth, Permissions = window.Permissions,
       Settings = window.Settings, Scoring = window.Scoring, Points = window.Points,
       Hub = window.Hub, TeamColors = window.TeamColors, ScorerPad = window.ScorerPad, I18n = window.I18n,
-      Stats = window.Stats, Career = window.Career, ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
+      Stats = window.Stats, Career = window.Career, PlayerCompare = window.PlayerCompare,
+      ScrollKeeper = window.ScrollKeeper, Pdf = window.Pdf;
   var can = Permissions.can;
   // Language (FR-UI-11): per-device Bangla/English preference.
   // Stored names (teams/players/tournaments) are never translated.
@@ -583,6 +584,7 @@
     var activeKey = seg.length === 0 ? 'home'
       : (seg[0] === 'tournaments' || seg[0] === 'tournament') ? 'tournaments'
       : (seg[0] === 'players' || seg[0] === 'player') ? 'players'
+      : seg[0] === 'compare' ? 'compare'
       : seg[0] === 'headtohead' ? 'headtohead'
       : seg[0] === 'records' ? 'records'
       : seg[0] === 'dashboard' ? 'dashboard'
@@ -594,7 +596,8 @@
       return '<a href="' + href + '"' + (on ? ' class="nav-active" aria-current="page"' : '') + '>' + label + '</a>';
     }
     var html = navLink('#/', T('nav.home'), 'home') + navLink('#/tournaments', T('nav.tournaments'), 'tournaments') +
-      navLink('#/players', T('nav.players'), 'players') + navLink('#/headtohead', T('nav.headtohead'), 'headtohead') +
+      navLink('#/players', T('nav.players'), 'players') + navLink('#/compare', T('nav.compare'), 'compare') +
+      navLink('#/headtohead', T('nav.headtohead'), 'headtohead') +
       navLink('#/records', T('nav.records'), 'records');
     if (u) {
       html += navLink('#/dashboard', T('nav.dashboard'), 'dashboard');
@@ -679,6 +682,9 @@
       if (seg.length === 0) return viewHome(app);
       if (seg[0] === 'tournaments') return viewTournaments(app);
       if (seg[0] === 'players') return viewPlayers(app);
+      if (seg[0] === 'compare' && seg[1] && seg[2]) { var ckA = seg[1], ckB = seg[2]; try { ckA = decodeURIComponent(seg[1]); ckB = decodeURIComponent(seg[2]); } catch (e) { /* keep raw keys */ } return viewComparePair(app, ckA, ckB); }
+      if (seg[0] === 'compare' && seg[1]) { var ckP = seg[1]; try { ckP = decodeURIComponent(seg[1]); } catch (e) { /* keep raw key */ } return viewCompare(app, ckP); }
+      if (seg[0] === 'compare') return viewCompare(app, null);
       if (seg[0] === 'player' && seg[1]) { var pkey = seg[1]; try { pkey = decodeURIComponent(seg[1]); } catch (e) { /* keep raw key */ } return viewPlayer(app, pkey); }
       if (seg[0] === 'headtohead' && seg[1] && seg[2]) { var hkA = seg[1], hkB = seg[2]; try { hkA = decodeURIComponent(seg[1]); hkB = decodeURIComponent(seg[2]); } catch (e) { /* keep raw keys */ } return viewHeadToHeadPair(app, hkA, hkB); }
       if (seg[0] === 'headtohead') return viewHeadToHead(app);
@@ -1077,9 +1083,11 @@
     }
     return sources;
   }
-  // Returns the computed career, or null after scheduling a re-render
-  // once the missing completed scorecards have loaded (server mode).
-  function loadCareer(app) {
+  // Returns { sources, scores, career }, or null after scheduling a
+  // re-render once the missing completed scorecards have loaded
+  // (server mode). The comparison page reuses the same loaded data
+  // for its matchup and MVP sums.
+  function loadCareerData(app) {
     var sources = careerSources();
     var missing = [];
     sources.forEach(function (src) {
@@ -1097,7 +1105,12 @@
     sources.forEach(function (src) {
       src.matches.forEach(function (m) { var sc = Storage.loadScore(m.id); if (sc) scores[m.id] = sc; });
     });
-    return Career.computeCareerStats(sources, scores, { globalSettings: Storage.loadSettings() });
+    return { sources: sources, scores: scores,
+      career: Career.computeCareerStats(sources, scores, { globalSettings: Storage.loadSettings() }) };
+  }
+  function loadCareer(app) {
+    var data = loadCareerData(app);
+    return data ? data.career : null;
   }
   function playerHref(p) { return '#/player/' + encodeURIComponent(p.key); }
   function playerLink(p) { return '<a href="' + playerHref(p) + '">' + esc(p.name) + '</a>'; }
@@ -1122,7 +1135,9 @@
   function viewPlayers(app) {
     var career = loadCareer(app);
     if (!career) return;
-    var html = '<h1>Players</h1><p class="muted">Career statistics across all tournaments. ' +
+    var html = '<div class="row spread"><h1>Players</h1>' +
+      '<a class="btn btn-primary no-print" href="#/compare">' + ic('swap') + T('compare.compareBtn') + '</a></div>' +
+      '<p class="muted">Career statistics across all tournaments. ' +
       esc(CAREER_IDENTITY_NOTE) + '</p>';
     if (!career.completedMatches || !career.players.length) {
       app.innerHTML = html + '<div class="empty"><h3>No careers yet</h3>' +
@@ -1246,6 +1261,7 @@
       '<p class="player-meta">' + p.mat + ' matches · ' + p.tournamentNames.length + ' tournament(s)' +
       (p.firstDate ? ' · ' + fmtDate(p.firstDate) + ' → ' + fmtDate(p.lastDate) : '') +
       ' · ' + ic('trophy') + p.moms + ' Man of the Match award(s)' + (p.moms ? ' (' + p.momPoints + ' pts)' : '') + '</p>' +
+      '<p class="no-print"><a class="btn" href="#/compare/' + encodeURIComponent(p.key) + '">' + ic('swap') + T('compare.compareBtn') + '</a></p>' +
       (p.nameVariants.length > 1
         ? '<p class="small muted">Also recorded as: ' + esc(p.nameVariants.join(', ')) + ' — matched as one career.</p>' : '') +
       '</div>';
@@ -1315,6 +1331,258 @@
       : '<div class="empty">No completed matches yet.</div>';
     html += '</div><p class="small muted">' + esc(CAREER_IDENTITY_NOTE) + ' Super-over balls never count in careers, matching tournament stats.</p>';
     app.innerHTML = html;
+  }
+
+  /* ---------- Player comparison (v9.32.0) ---------- */
+  // Two careers side by side over the same visible scope as the
+  // Players page (careerSources): tournaments the viewer can see
+  // plus standalone matches. All figures come from
+  // js/playercompare.js over the loaded career data.
+  function compareTeamNames(p) {
+    var names = [];
+    (p.teams || []).forEach(function (t) { if (t.teamName && names.indexOf(t.teamName) === -1) names.push(t.teamName); });
+    return names;
+  }
+  function compareAvatar(p, bg) {
+    var av = TeamColors.avatarForPlayer(p.name, bg);
+    return '<span class="compare-avatar"' + avatarStyle(av.bg) + ' aria-hidden="true">' + esc(av.initials) + '</span>';
+  }
+  function compareDefaults(career, presetKey) {
+    var players = career.players || [];
+    var preset = presetKey ? Career.findPlayer(players, PlayerCompare.resolveKey(presetKey)) : null;
+    var a = preset || players[0] || null;
+    var b = null;
+    players.forEach(function (p) { if (!b && a && p.key !== a.key) b = p; });
+    return { aKey: a ? a.key : null, bKey: b ? b.key : null };
+  }
+  function compareOptionsHTML(players, selectedKey) {
+    return players.map(function (p) {
+      var teams = compareTeamNames(p).join(', ');
+      return '<option value="' + esc(p.key) + '"' + (p.key === selectedKey ? ' selected' : '') + '>' +
+        esc(p.name) + (teams ? ' — ' + esc(teams) : '') + '</option>';
+    }).join('');
+  }
+  function comparePickerHTML(career, selA, selB, withPrint) {
+    var dir = PlayerCompare.directory(career);
+    function picker(side, label, sel) {
+      return '<div class="compare-picker-side"><label for="compare-player-' + side + '">' + esc(label) + '</label>' +
+        '<input type="search" id="compare-search-' + side + '" class="compare-search" placeholder="' +
+        esc(T('compare.searchPlaceholder')) + '" aria-label="' + esc(label) + '">' +
+        '<select id="compare-player-' + side + '" aria-label="' + esc(label) + '">' +
+        compareOptionsHTML(dir, sel) + '</select></div>';
+    }
+    return '<div class="card no-print"><h3>' + ic('swap') + T('compare.pickTitle') + '</h3>' +
+      '<div class="compare-picker">' +
+      picker('a', T('compare.playerA'), selA) +
+      '<span class="h2h-vs-label">' + esc(T('common.vs')) + '</span>' +
+      picker('b', T('compare.playerB'), selB) +
+      '<div class="compare-picker-actions">' +
+      '<button class="btn btn-primary" id="compare-go" type="button">' + T('compare.compareBtn') + '</button>' +
+      '<button class="btn" id="compare-swap" type="button">' + ic('swap') + T('compare.swapBtn') + '</button>' +
+      (withPrint ? '<button class="btn" id="compare-print" type="button">' + ic('print') + T('compare.printBtn') + '</button>' : '') +
+      '</div></div>' +
+      '<p class="small muted">' + T('compare.pickHint') + '</p></div>';
+  }
+  function wireComparePicker(career) {
+    var dir = PlayerCompare.directory(career);
+    function fill(side) {
+      var search = $('#compare-search-' + side), select = $('#compare-player-' + side);
+      if (!search || !select) return;
+      var current = select.value;
+      var filtered = Career.filterPlayers(dir, search.value);
+      select.innerHTML = compareOptionsHTML(filtered, current);
+      if (filtered.some(function (p) { return p.key === current; })) select.value = current;
+      else if (filtered.length) select.value = filtered[0].key;
+    }
+    ['a', 'b'].forEach(function (side) {
+      var search = $('#compare-search-' + side);
+      if (search) search.addEventListener('input', function () { fill(side); });
+    });
+    function go() {
+      var ka = $('#compare-player-a').value, kb = $('#compare-player-b').value;
+      if (!ka || !kb || ka === kb) { toast(T('compare.pickDifferent'), 'error'); return; }
+      navigate(PlayerCompare.compareHref(ka, kb));
+    }
+    var goBtn = $('#compare-go');
+    if (goBtn) goBtn.onclick = go;
+    var swapBtn = $('#compare-swap');
+    if (swapBtn) swapBtn.onclick = function () {
+      var sa = $('#compare-player-a'), sb = $('#compare-player-b');
+      var tmp = sa.value; sa.value = sb.value; sb.value = tmp;
+      go();
+    };
+    var printBtn = $('#compare-print');
+    if (printBtn) printBtn.onclick = function () { window.print(); };
+  }
+
+  function viewCompare(app, presetKey) {
+    var data = loadCareerData(app);
+    if (!data) return;
+    var career = data.career;
+    var html = '<h1>' + T('compare.title') + '</h1><p class="muted">' + T('compare.sub') + '</p>';
+    if (!career.completedMatches || career.players.length < 2) {
+      app.innerHTML = html + '<div class="empty"><h3>' + T('compare.needTwoTitle') + '</h3><p>' +
+        T('compare.needTwoBody') + '</p><p><a href="#/players">' + T('compare.allPlayers') + '</a></p></div>';
+      return;
+    }
+    var defs = compareDefaults(career, presetKey);
+    html += comparePickerHTML(career, defs.aKey, defs.bKey, false);
+    html += '<div class="card"><h3>' + ic('users') + T('compare.allPlayers') + '</h3><div class="compare-chips">' +
+      career.players.slice(0, 12).map(function (p) {
+        return '<span class="team-pill">' + careerAvatar(p) + playerLink(p) +
+          ' <a href="#/compare/' + encodeURIComponent(p.key) + '">' + T('compare.compareBtn') + '</a></span>';
+      }).join('') + '</div>' +
+      '<p class="small muted">' + T('compare.identityNote') + '</p></div>';
+    app.innerHTML = html;
+    wireComparePicker(career);
+  }
+
+  function compareSectionHTML(section, a, b) {
+    var icons = { batting: 'bat', bowling: 'target', fielding: 'shield', impact: 'trophy' };
+    function cell(text, isBetter) {
+      return '<td class="num' + (isBetter ? ' compare-better' : '') + '"' +
+        (isBetter ? ' title="' + esc(T('compare.better')) + '"' : '') + '>' +
+        '<span class="compare-value">' + num(text) + '</span>' +
+        (isBetter ? ic('check', { size: 13 }) : '') + '</td>';
+    }
+    var html = '<div class="card compare-section"><h3>' + ic(icons[section.id] || 'star') +
+      T('compare.section.' + section.id) + '</h3>' +
+      '<div class="table-wrap"><table class="compare-table"><thead><tr>' +
+      '<th class="num">' + esc(a.name) + '</th><th></th><th class="num">' + esc(b.name) + '</th>' +
+      '</tr></thead><tbody>' +
+      section.rows.map(function (r) {
+        return '<tr>' + cell(r.aText, r.better === 'a') +
+          '<th scope="row"' + (r.lowerBetter ? ' title="' + esc(T('compare.lowerBetterNote')) + '"' : '') + '>' +
+          T('compare.row.' + r.id) + '</th>' + cell(r.bText, r.better === 'b') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    if (section.id === 'batting') html += '<p class="small muted">' + T('compare.averageNote') + '</p>';
+    if (section.id === 'bowling') html += '<p class="small muted">' + T('compare.lowerBetterNote') + ' ' + T('compare.averageNote') + '</p>';
+    if (section.id === 'impact') html += '<p class="small muted">' + T('compare.mvpNote') + '</p>';
+    return html + '</div>';
+  }
+  function compareDirectionHTML(bowler, batter, dir) {
+    function line(label, v) {
+      return '<tr><th scope="row">' + esc(label) + '</th><td class="num">' + num(v) + '</td></tr>';
+    }
+    return '<div class="compare-direction"><h4>' +
+      esc(T('compare.bowlingTo', { bowler: bowler.name, batter: batter.name })) + '</h4>' +
+      '<div class="table-wrap"><table class="compare-matchup-table"><tbody>' +
+      line(T('compare.ballsFaced'), dir.balls) +
+      line(T('compare.runsScored'), dir.runs) +
+      line(T('compare.runsConceded'), dir.conceded) +
+      line(T('compare.wicketsTaken'), dir.wickets) +
+      (dir.runOuts ? line(T('compare.runOuts'), dir.runOuts) : '') +
+      line(T('compare.fours'), dir.fours) +
+      line(T('compare.sixes'), dir.sixes) +
+      line(T('compare.dots'), dir.dots) +
+      '</tbody></table></div></div>';
+  }
+  function compareMatchupHTML(model) {
+    var a = model.a, b = model.b, mu = model.matchup;
+    var html = '<div class="card compare-matchup"><h3>' + ic('swords') + T('compare.matchupTitle') + '</h3>' +
+      '<p class="small muted">' + T('compare.matchupSub') + '</p>';
+    if (!mu || !mu.faced) {
+      return html + '<div class="empty"><h3>' + T('compare.matchupNeverTitle') + '</h3><p>' +
+        esc(T('compare.matchupNeverBody', { a: a.name, b: b.name })) + '</p></div></div>';
+    }
+    html += '<div class="grid grid-2">' +
+      compareDirectionHTML(a, b, mu.aBowlingToB) +
+      compareDirectionHTML(b, a, mu.bBowlingToA) + '</div>';
+    if (mu.meetings.length) {
+      html += '<h4>' + T('compare.meetings') + '</h4><div class="table-wrap"><table><thead><tr>' +
+        '<th>' + esc(T('activity.when')) + '</th><th></th></tr></thead><tbody>' +
+        mu.meetings.map(function (mt) {
+          var lines = [];
+          if (mt.aBowlingToB.balls) lines.push(esc(a.name) + ' → ' + esc(b.name) + ': ' +
+            esc(T('compare.meetingBalls', { balls: mt.aBowlingToB.balls, runs: mt.aBowlingToB.runs, wkts: mt.aBowlingToB.wickets })));
+          if (mt.bBowlingToA.balls) lines.push(esc(b.name) + ' → ' + esc(a.name) + ': ' +
+            esc(T('compare.meetingBalls', { balls: mt.bBowlingToA.balls, runs: mt.bBowlingToA.runs, wkts: mt.bBowlingToA.wickets })));
+          return '<tr><td>' + fmtDate(mt.date) + '</td><td><a href="#/match/' + mt.matchId + '">' +
+            esc(mt.tournamentName) + '</a><div class="small muted">' + lines.join('<br>') + '</div></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    return html + '</div>';
+  }
+
+  function viewComparePair(app, rawA, rawB) {
+    var data = loadCareerData(app);
+    if (!data) return;
+    var career = data.career;
+    var model = PlayerCompare.buildFromCareer(career, data.sources, data.scores,
+      { globalSettings: Storage.loadSettings() }, rawA, rawB);
+    var back = '<p class="small"><a href="#/compare">← ' + T('compare.backToCompare') + '</a>' +
+      ' · <a href="#/players">' + T('compare.allPlayers') + '</a></p>';
+
+    if (model.state === 'same') {
+      var defs = compareDefaults(career, model.keyA);
+      app.innerHTML = back + '<div class="empty"><h2>' + T('compare.sameTitle') + '</h2>' +
+        '<p>' + careerAvatar(model.a, 'lg') + '<strong>' + esc(model.a.name) + '</strong></p>' +
+        '<p>' + esc(T('compare.sameBody', { name: model.a.name })) + '</p>' +
+        '<p><a class="btn" href="' + playerHref(model.a) + '">' + esc(T('compare.viewProfile', { name: model.a.name })) + '</a></p></div>' +
+        (career.players.length >= 2 ? comparePickerHTML(career, defs.aKey, defs.bKey, false) : '');
+      if (career.players.length >= 2) wireComparePicker(career);
+      return;
+    }
+    if (model.state === 'unknown') {
+      var known = model.a || model.b;
+      var unknownNames = model.unknownKeys.map(function (k) { return k === model.keyA ? rawA : rawB; });
+      var html = back + '<div class="empty"><h2>' + T('compare.unknownTitle') + '</h2>' +
+        unknownNames.map(function (n) {
+          return '<p>' + esc(T('compare.unknownBody', { name: n })) + '</p>';
+        }).join('') +
+        (known ? '<p>' + careerAvatar(known, 'lg') + '<strong>' + playerLink(known) + '</strong> — ' +
+          esc(T('compare.heroSub', { mat: known.mat, tournaments: known.tournamentNames.length })) + '</p>' +
+          '<p><a class="btn" href="#/compare/' + encodeURIComponent(known.key) + '">' + T('compare.chooseAnother') + '</a></p>' : '') +
+        '<p><a href="#/players">' + T('compare.allPlayers') + '</a></p></div>';
+      if (career.players.length >= 2) {
+        var udefs = compareDefaults(career, known ? known.key : null);
+        html += comparePickerHTML(career, udefs.aKey, udefs.bKey, false);
+      }
+      app.innerHTML = html;
+      if (career.players.length >= 2) wireComparePicker(career);
+      return;
+    }
+
+    var a = model.a, b = model.b, wins = model.wins;
+    var pairCols = TeamColors.pairColors(compareTeamNames(a)[0] || a.name, compareTeamNames(b)[0] || b.name);
+    var leadsText = model.leader
+      ? T('compare.leadsLine', { a: model.leader === 'a' ? a.name : b.name, b: model.leader === 'a' ? b.name : a.name,
+          aw: Math.max(wins.a, wins.b), bw: Math.min(wins.a, wins.b) })
+      : T('compare.levelLine', { aw: wins.a, bw: wins.b });
+    function heroSide(p, bg) {
+      var teams = compareTeamNames(p).join(', ');
+      return '<div class="compare-side">' + compareAvatar(p, bg) +
+        '<div class="compare-name"><a href="' + playerHref(p) + '">' + esc(p.name) + '</a></div>' +
+        '<div class="compare-sub">' + esc(T('compare.heroSub', { mat: p.mat, tournaments: p.tournamentNames.length })) +
+        (teams ? '<br>' + esc(teams) : '') + '</div></div>';
+    }
+    var html2 = back + comparePickerHTML(career, model.keyA, model.keyB, true) +
+      '<div class="compare-hero">' + heroSide(a, pairCols.a) +
+      '<div class="compare-center"><div class="compare-score">' + num(wins.a) + ' – ' + num(wins.b) + '</div>' +
+      '<div class="compare-summary">' + esc(leadsText) + '</div>' +
+      '<div class="compare-sub">' + esc(T('compare.rowsWon')) + ' · ' + esc(T('compare.tiedRows', { n: wins.tied })) + '</div></div>' +
+      heroSide(b, pairCols.b) + '</div>';
+
+    var pct = function (n) { return wins.total ? Math.round(n * 1000 / wins.total) / 10 : 0; };
+    html2 += '<div class="card"><h3>' + T('compare.whoLeads') + '</h3>' +
+      '<div class="h2h-bar" role="img" aria-label="' + esc(leadsText) + '">' +
+      '<span class="h2h-bar-a" style="width:' + pct(wins.a) + '%;background:' + pairCols.a + '"></span>' +
+      '<span class="h2h-bar-drawn" style="width:' + pct(wins.tied) + '%"></span>' +
+      '<span class="h2h-bar-b" style="width:' + pct(wins.b) + '%;background:' + pairCols.b + '"></span></div>' +
+      '<div class="h2h-legend"><span><span class="chart-swatch chart-series-1" style="background:' + pairCols.a + '"></span> ' +
+      esc(a.name) + ' ' + num(wins.a) + '</span>' +
+      (wins.tied ? '<span><span class="chart-swatch h2h-swatch-drawn"></span> ' + esc(T('compare.tiedRows', { n: wins.tied })) + '</span>' : '') +
+      '<span><span class="chart-swatch chart-series-2" style="background:' + pairCols.b + '"></span> ' +
+      esc(b.name) + ' ' + num(wins.b) + '</span></div></div>';
+
+    model.sections.forEach(function (sec) { html2 += compareSectionHTML(sec, a, b); });
+    html2 += compareMatchupHTML(model);
+    html2 += '<div class="row no-print"><a class="btn" href="' + playerHref(a) + '">' +
+      esc(T('compare.viewProfile', { name: a.name })) + '</a>' +
+      '<a class="btn" href="' + playerHref(b) + '">' + esc(T('compare.viewProfile', { name: b.name })) + '</a></div>' +
+      '<p class="small muted">' + T('compare.identityNote') + '</p>';
+    app.innerHTML = html2;
+    wireComparePicker(career);
   }
 
   /* ---------- Head-to-head (team rivalries) ---------- */
