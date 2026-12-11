@@ -2160,6 +2160,29 @@
         list.map(rowFn).join('') + '</tbody></table></div></div>';
     });
 
+    if (typeof VenueInsights !== 'undefined') {
+      var venueScores = {};
+      var venueTitles = {};
+      sources.forEach(function (src) {
+        src.matches.forEach(function (mm) {
+          var sc = Storage.loadScore(mm.id); if (sc) venueScores[mm.id] = sc;
+          venueTitles[mm.id] = src.name + (mm.label ? ' · ' + mm.label : '');
+        });
+      });
+      var allVenues = VenueInsights.computeVenueInsights(sources, venueScores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card venue-card-wrap"><h3>' + ic('stadium') + ' ' + esc(T('venue.title')) + '</h3>';
+      var allVenueHTML = VenueInsights.venuesHTML(allVenues, {
+        t: T, num: num,
+        titleFor: function (mid) { return venueTitles[mid] || 'Match'; },
+        playerLink: function (key, name) {
+          if (!key || key.indexOf('id:') === 0) return esc(name);
+          return '<a href="#/player/' + encodeURIComponent(key) + '">' + esc(name) + '</a>';
+        }
+      });
+      html += allVenueHTML || '<div class="empty">' + T('venue.empty') + '</div>';
+      html += '</div>';
+    }
+
     html += '<p class="small muted">' + esc(Records.RULES_NOTE) + ' ' + esc(Records.IDENTITY_NOTE) +
       ' Player names open their career profile, where records they hold are badged.</p>';
     app.innerHTML = html;
@@ -2471,6 +2494,24 @@
         }
       });
       html += tossHTML || '<div class="empty">' + T('toss.empty') + '</div>';
+      html += '</div>';
+    }
+
+    if (typeof VenueInsights !== 'undefined') {
+      var venueRes = VenueInsights.tournamentVenueInsights(t, matches, scores, { globalSettings: Storage.loadSettings() });
+      html += '<div class="card venue-card-wrap"><h3>' + ic('stadium') + T('venue.title') + '</h3>';
+      var venueHTML = VenueInsights.venuesHTML(venueRes, {
+        t: T, num: num,
+        titleFor: function (mid) {
+          var mm = matches.filter(function (y) { return y.id === mid; })[0];
+          return mm ? matchTitle(t, mm) : mid;
+        },
+        playerLink: function (key, name) {
+          if (!key || key.indexOf('id:') === 0) return esc(name);
+          return '<a href="#/player/' + encodeURIComponent(key) + '">' + esc(name) + '</a>';
+        }
+      });
+      html += venueHTML || '<div class="empty">' + T('venue.empty') + '</div>';
       html += '</div>';
     }
 
@@ -4716,6 +4757,24 @@
     if (captionBox) captionBox.onclick = function () { captionBox.select(); };
   }
 
+  // Match-page venue hint (FR-STA-41): all-time venue figures
+  // for this match's ground, from the same visible sources as
+  // careers/records; stored result summaries carry the averages
+  // and splits even before scorecards load. Completed and
+  // upcoming matches only.
+  function venueHintHTML(m) {
+    if (typeof VenueInsights === 'undefined' || !m || !m.venue) return '';
+    if (m.status !== 'completed' && m.status !== 'upcoming') return '';
+    var sources = careerSources();
+    var scores = {};
+    sources.forEach(function (src) {
+      src.matches.forEach(function (mm) { var sc = Storage.loadScore(mm.id); if (sc) scores[mm.id] = sc; });
+    });
+    var res = VenueInsights.computeVenueInsights(sources, scores, { globalSettings: Storage.loadSettings() });
+    var hint = VenueInsights.hintHTML(res, m.venue, { t: T, num: num });
+    return hint ? '<p class="small venue-hint">' + ic('pin') + ' ' + hint + '</p>' : '';
+  }
+
   function viewMatch(app, id) {
     var m = Storage.getMatch(id);
     if (!m) { app.innerHTML = '<div class="empty"><h2>Match not found</h2></div>'; return; }
@@ -4733,6 +4792,7 @@
       ' · ' + (settings.oversPerInnings == null ? 'Unlimited overs' : settings.oversPerInnings + ' overs') +
       ' · ' + ballTypeIcon(settings.ballType) + ' ' + esc(settings.ballType) + ' ball' +
       (m.toss.winnerTeamId ? ' · Toss: ' + esc(teamName(t, m.toss.winnerTeamId)) + ' chose to ' + esc(m.toss.decision) : '') + '</p>' +
+      venueHintHTML(m) +
       '<div class="row no-print" style="margin-bottom:1rem">' +
       (can('match.score', { match: m, tournament: t }) && m.status !== 'completed' ? '<a class="btn btn-primary" href="#/match/' + m.id + '/score">Open scoring</a>' : '') +
       (can('match.setup', { match: m, tournament: t }) && m.status === 'upcoming' ? '<a class="btn" href="#/match/' + m.id + '/setup">Match setup</a>' : '') +
